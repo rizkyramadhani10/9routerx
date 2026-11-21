@@ -432,7 +432,7 @@ func (h *ChatHandler) handleAccountFallback(
 				// removes it from the pool until an operator re-enables it,
 				// which turned one request for an unavailable model into four
 				// permanently inactive Kiro accounts that still had quota.
-				refreshable := isRefreshableTokenRefusal(strings.ToLower(errorText))
+				refreshable := isRecoverableRefusal(strings.ToLower(errorText))
 				if !refreshable && (ue.StatusCode == http.StatusUnauthorized || ue.StatusCode == http.StatusForbidden || ue.StatusCode == http.StatusPaymentRequired) {
 					if err := h.Repo.MarkConnectionDisabledReason(connObj.ID,
 						fmt.Sprintf("upstream %d: %s", ue.StatusCode, strings.TrimSpace(errorText)), time.Now()); err != nil {
@@ -1908,22 +1908,75 @@ func isAccountAuthFailure(lower string) bool {
 		strings.Contains(lower, "insufficient funds for organization")
 }
 
+// isRecoverableRefusal reports whether a refusal is a state an operator (or a
+// refresh) can clear, rather than proof that the credential is dead.
+//
+// Two families qualify, and neither is a verdict on the credential:
+//
+//  1. Token refusals a refresh clears. AWS CodeWhisperer (Kiro) answers a stale
+//     bearer token with 403 and {"message":"The bearer token included in the
+//     request is invalid."} — not with 401. That wording matched none of
+//     isAccountAuthFailure's needles, so the failover loop read it as a plain
+//     403 and took the credential-failure branch: it stamped disabledReason and
+//     set isActive = 0. One request for a model the account does not serve
+//     therefore knocked the whole connection out of the pool permanently, and
+//     because all four Kiro accounts were tried in the same request, all four
+//     went inactive while every one of them still had quota.
+//
+//  2. Account *settings* refusals. tokenharbor answers 403 free_models_disabled
+//     ("Please confirm free-model data sharing in your dashboard to keep using
+//     this route") when the per-account free-tier consent was never accepted.
+//     The API key is valid — GET /v1/models still answers 200 — so disabling
+//     the connection throws away a working credential over a dashboard
+//     checkbox. 278 of 349 tokenharbor connections were pruned this way by a
+//     handful of requests.
+//
+// The distinction this draws is deliberate: a recoverable refusal earns a
+// cooldown and nothing more. Only wording that says the credential itself is
+// gone (account suspended/disabled, invalid key, invalid_grant) keeps the
+// auto-prune path.
+func isRecoverableRefusal(lower string) bool {
+	if lower == "" {
+		return false
+	}
+	// An explicit account-level verdict is not recoverable, whatever else the
+	// body says.
+	if strings.Contains(lower, "account suspended") ||
+		strings.Contains(lower, "account disabled") ||
+		strings.Contains(lower, "invalid_grant") ||
+		strings.Contains(lower, "incorrect api key") ||
+		strings.Contains(lower, "invalid api key") {
+		return false
+	}
+	// Token refusals a refresh clears.
+	if strings.Contains(lower, "bearer token") ||
+		strings.Contains(lower, "token included in the request is invalid") ||
+		strings.Contains(lower, "invalid token") ||
+		strings.Contains(lower, "token expired") ||
+		strings.Contains(lower, "token has expired") ||
+		strings.Contains(lower, "token is expired") ||
+		strings.Contains(lower, "expired token") ||
+		strings.Contains(lower, "authentication expired") ||
+		strings.Contains(lower, "no credentials") {
+		return true
+	}
+	// Account settings the operator can flip in the provider dashboard. The
+	// credential authenticates; the route is gated on a consent flag.
+	if strings.Contains(lower, "free_models_disabled") ||
+		strings.Contains(lower, "free-model data sharing") ||
+		strings.Contains(lower, "free model data sharing") ||
+		strings.Contains(lower, "free models are turned off") ||
+		strings.Contains(lower, "free-model consent") ||
+		strings.Contains(lower, "confirm free-model") {
+		return true
+	}
+	return false
+}
+
 // isRefreshableTokenRefusal reports whether a refusal is the kind a token
-// refresh can clear, rather than proof that the credential is dead.
-//
-// AWS CodeWhisperer (Kiro) answers a stale bearer token with 403 and
-// {"message":"The bearer token included in the request is invalid."} — not
-// with 401. That wording matches none of isAccountAuthFailure's needles, so the
-// failover loop read it as a plain 403 and took the credential-failure branch:
-// it stamped disabledReason and set isActive = 0. One request for a model the
-// account does not serve therefore knocked the whole connection out of the pool
-// permanently, and because all four Kiro accounts were tried in the same
-// request, all four went inactive while every one of them still had quota.
-//
-// The distinction this draws is deliberate: a refreshable refusal earns a
-// cooldown and a refresh attempt, never a permanent disable. Only wording that
-// says the credential itself is gone (account suspended/disabled, invalid key,
-// invalid_grant) keeps the auto-prune path.
+// refresh can clear, rather than proof that the credential is dead. Retained
+// for callers that specifically mean "refresh the token"; isRecoverableRefusal
+// is the superset used by the auto-prune guard.
 func isRefreshableTokenRefusal(lower string) bool {
 	if lower == "" {
 		return false
