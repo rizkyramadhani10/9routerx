@@ -80,7 +80,7 @@ func fetchZcodeUsage(ctx context.Context, jwt, deviceID string) usageResult {
 		}
 	}
 	if len(plans) == 0 && len(balances) == 0 {
-		return usageResult{plan: "ZCode", message: "ZCode connected. No plan grants reported for this account.", bare: true}
+		return usageResult{plan: "ZCode", message: "Trial Expired / Start Plan Not Active", bare: true}
 	}
 
 	quotas := zcodeQuotaRows(plans, balances)
@@ -307,12 +307,13 @@ func zcodeQuotaRows(plans, balances []map[string]any) map[string]any {
 			}
 		}
 		quotas[key] = map[string]any{
-			"total":     b.total,
-			"used":      b.used,
-			"remaining": int64(pct + 0.5),
-			"unit":      "tokens",
-			"resetAt":   resetAt,
-			"model":     model,
+			"total":               b.total,
+			"used":                b.used,
+			"remaining":           int64(pct + 0.5),
+			"remainingPercentage": pct,
+			"unit":                "tokens",
+			"resetAt":             resetAt,
+			"model":               model,
 		}
 	}
 	return quotas

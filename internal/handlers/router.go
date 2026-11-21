@@ -340,6 +340,12 @@ func SetupDashboardRoutes(r chi.Router, repo *db.Repo, chatH *chat.ChatHandler) 
 	// N14: bulk ingest + probe, keeping the alive entries.
 	r.Post("/api/proxy-pools/{id}/harvest", dashH.HandleHarvestProxyPool)
 
+	// Custom Features Suite
+	r.Get("/api/custom-features/status", dashH.HandleCustomFeaturesStatus)
+	r.Post("/api/custom-features/harvest", dashH.HandleCustomFeaturesHarvest)
+	r.Post("/api/custom-features/prune", dashH.HandleCustomFeaturesPrune)
+	r.Get("/api/custom-features/opencode-ping", dashH.HandleCustomFeaturesOpenCodePing)
+
 	// Relay deploy endpoints. Dashboard reads/writes, not engine traffic: the
 	// SPA reaches them with its session cookie, exactly like the pool CRUD
 	// above. chi prefers the static segment over {id}, so these four cannot

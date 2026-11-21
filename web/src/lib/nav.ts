@@ -100,6 +100,13 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    id: 'custom-features',
+    label: 'Custom Features',
+    entries: [
+      { kind: 'link', id: 'custom-features', label: 'Custom Suite', icon: 'auto_awesome' },
+    ],
+  },
+  {
     id: 'system',
     label: 'System',
     entries: [

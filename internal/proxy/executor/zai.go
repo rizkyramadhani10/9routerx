@@ -5,12 +5,15 @@ import (
 	"net/http"
 )
 
-// ForwardZai forwards to Z.ai (z.ai / bigmodel.cn) without touching the
-// body: the unified thinking pass (internal/thinking, applied at the chat
-// dispatch choke point) already rewrote the client's thinking request into
-// the zai dialect before the body reached this executor. Keeping the
-// registration for the glm/glm-cn lanes so those providers keep their exact
-// transport path.
+// ForwardZai forwards to Z.ai (z.ai / bigmodel.cn). When the connection
+// carries a ZCode start-plan JWT, it delegates to ForwardZcode (which speaks
+// the zcode.z.ai Messages gateway) and translates the OpenAI body if needed.
 func ForwardZai(w http.ResponseWriter, req *Request) error {
+	if zcodeConnString(req.ConnData, "zcodeJwtToken") != "" {
+		if !zedBodyIsClaude(req.Body) {
+			req.Body = EnsureClaudeMessagesFor(req.Body, "zcode", req.ModelName)
+		}
+		return ForwardZcode(w, req)
+	}
 	return ForwardOpenAI(w, req)
 }

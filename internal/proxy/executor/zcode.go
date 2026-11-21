@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"9routerx/proxy/internal/providers"
 	"9routerx/proxy/internal/proxy"
 )
 
@@ -279,6 +280,12 @@ func zcodeShapePlanBody(body []byte, sessionID, deviceID, accountUUID string) ([
 // (same lane as every other oauth executor); ConnData carries the PSD copy and
 // ZCODE_PLAN_JWT is the manual escape hatch.
 func zcodeResolveJWT(apiKey string, connData map[string]any) string {
+	if s := strings.TrimSpace(apiKey); s != "" && strings.HasPrefix(s, "eyJ") {
+		return s
+	}
+	if jwt := zcodeConnString(connData, "zcodeJwtToken"); jwt != "" {
+		return jwt
+	}
 	if s := strings.TrimSpace(apiKey); s != "" {
 		return s
 	}
@@ -351,6 +358,12 @@ func ForwardZcode(w http.ResponseWriter, req *Request) error {
 	// instead (§4.E: surface an error, never panic in proxy execution).
 	if err := zcodeIdentityError(); err != nil {
 		return err
+	}
+	if req.Config == nil {
+		req.Config = &providers.ProviderConfig{}
+	}
+	if req.Config.BaseURL == "" || !strings.Contains(req.Config.BaseURL, "zcode.z.ai") {
+		req.Config.BaseURL = "https://zcode.z.ai/api/v1/zcode-plan/anthropic/v1/messages"
 	}
 	jwt := zcodeResolveJWT(req.APIKey, req.ConnData)
 	if jwt == "" {

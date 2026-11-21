@@ -33,6 +33,7 @@ export type ActiveTab =
   | 'free-tier'
   | 'webexec'
   | 'webhooks'
+  | 'custom-features'
   | 'keys' // legacy alias for the endpoint tab; see ROUTE_TO_TAB below
 
 export const TAB_ROUTES: Record<ActiveTab, string> = {
@@ -66,6 +67,7 @@ export const TAB_ROUTES: Record<ActiveTab, string> = {
   'free-tier': '/dashboard/free-tier',
   webexec: '/dashboard/webexec',
   webhooks: '/dashboard/webhooks',
+  'custom-features': '/dashboard/custom-features',
   // Legacy alias: keys are managed on the endpoint tab (issue #199), so both
   // tabs resolve to the same route rather than leaving one unreachable.
   keys: '/dashboard/endpoint',
@@ -205,6 +207,9 @@ const ROUTE_TO_TAB: Record<string, ActiveTab> = {
   // webhooks: notification fan-out destinations (FASE 10.4)
   '/dashboard/webhooks': 'webhooks',
   '/webhooks': 'webhooks',
+
+  '/dashboard/custom-features': 'custom-features',
+  '/custom-features': 'custom-features',
 }
 
 // The Usage page's sections. Cache Analytics and Compression Analytics joined
@@ -274,6 +279,7 @@ export function pathToTab(pathname: string): ActiveTab {
   if (normalized.includes('free-tier')) return 'free-tier'
   if (normalized.includes('webexec')) return 'webexec'
   if (normalized.includes('webhooks')) return 'webhooks'
+  if (normalized.includes('custom-features')) return 'custom-features'
   if (normalized.includes('plans')) return 'plans'
   if (normalized.includes('profile') || normalized.includes('settings')) return 'settings'
   return 'endpoint'

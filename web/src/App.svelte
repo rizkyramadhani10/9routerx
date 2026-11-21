@@ -24,6 +24,7 @@
   import SecurityLogView from './components/security/SecurityLogView.svelte'
   import AuditLogView from './components/security/AuditLogView.svelte'
   import PlansView from './components/plans/PlansView.svelte'
+  import CustomFeaturesView from './components/CustomFeaturesView.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import UpdateModal from './components/UpdateModal.svelte'
   import UpdateBanner from './components/UpdateBanner.svelte'
@@ -377,6 +378,7 @@
     'media-systemone': { title: 'System One', description: 'Structured state evaluation models' },
     'media-web': { title: 'Web Fetch & Search', description: 'Configure web search and scrape tools' },
     'proxy-pools': { title: 'Proxy Pools', description: 'Manage your proxy pool configurations' },
+    'custom-features': { title: 'Custom Features', description: 'Auto Proxy Harvester, Z.ai Account Harvester, and OpenCode Remote Bridge' },
     skills: { title: 'Agent Skills', description: 'Copy a link and paste to your AI to use 9RouterX — no install needed' },
     'console-log': { title: 'Console Log', description: 'Live server console output' },
     terminal: { title: 'Console Log', description: 'Live server console output' },
@@ -722,6 +724,8 @@
               {/if}
             {:else if activeTab === 'proxy-pools'}
               <LazyView load={() => import('./components/ProxyPoolsView.svelte')} />
+            {:else if activeTab === 'custom-features'}
+              <CustomFeaturesView />
             {:else if activeTab === 'skills'}
               <SkillsView />
             {:else if activeTab === 'console-log' || activeTab === 'terminal'}

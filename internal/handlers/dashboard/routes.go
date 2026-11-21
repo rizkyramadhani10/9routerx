@@ -171,6 +171,12 @@ func RegisterRoutes(r chi.Router, h *DashboardHandler) {
 		r.Post("/providers/{id}/import-chrome", h.HandleProviderWebImportChrome)
 		r.Post("/providers/{id}/reset-profile", h.HandleProviderResetProfile)
 
+		// Custom Features Suite
+		r.Get("/custom-features/status", h.HandleCustomFeaturesStatus)
+		r.Post("/custom-features/harvest", h.HandleCustomFeaturesHarvest)
+		r.Post("/custom-features/prune", h.HandleCustomFeaturesPrune)
+		r.Get("/custom-features/opencode-ping", h.HandleCustomFeaturesOpenCodePing)
+
 		// API Keys
 		r.Get("/keys", h.HandleGetApiKeys)
 		r.Post("/keys", h.HandleCreateApiKey)
