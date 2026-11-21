@@ -58,6 +58,18 @@ var lcaMetadata = map[string]any{
 	"pluginType": 2, // GEMINI
 }
 
+func buildLCAMetadata(device VirtualDeviceProfile) map[string]any {
+	meta := map[string]any{
+		"ideType":    9, // ANTIGRAVITY
+		"platform":   2, // DARWIN_ARM64
+		"pluginType": 2, // GEMINI
+	}
+	if device.MachineID != "" {
+		meta["machineId"] = device.MachineID
+	}
+	return meta
+}
+
 // projectNoCache short-circuits re-probing the onboarding RPCs for a token whose
 // project Google has already confirmed missing (unprovisioned Antigravity/GCP
 // account). Without it, every retried request re-hits loadCodeAssist+onboardUser,
@@ -149,8 +161,20 @@ func FetchAntigravityProjectID(ctx context.Context, client *http.Client, accessT
 }
 
 func fetchAntigravityProjectID(ctx context.Context, client *http.Client, accessToken string, connData *shared.ConnectionData) (pid string, authFailed, noProject bool) {
+	seed := ""
+	if connData != nil {
+		if email, ok := connData.ProviderSpecificData["email"].(string); ok && email != "" {
+			seed = email
+		} else if connData.APIKey != "" {
+			seed = connData.APIKey
+		}
+	}
+	if seed == "" {
+		seed = accessToken
+	}
+	device := GetVirtualDeviceProfile(seed)
 	userAgent := antigravityProjectUserAgent(connData)
-	payload, err := json.Marshal(map[string]any{"metadata": lcaMetadata})
+	payload, err := json.Marshal(map[string]any{"metadata": buildLCAMetadata(device)})
 	if err != nil {
 		log.Error("antigravity", "loadCodeAssist marshal failed", "error", err)
 		return "", false, false
@@ -214,16 +238,16 @@ func fetchAntigravityProjectID(ctx context.Context, client *http.Client, accessT
 		}
 	}
 
-	pid, authFailed, onboardNoProject := onboardAntigravityUser(ctx, client, accessToken, tierID, userAgent)
+	pid, authFailed, onboardNoProject := onboardAntigravityUser(ctx, client, accessToken, tierID, userAgent, device)
 	return pid, authFailed, noProject || onboardNoProject
 }
 
-func onboardAntigravityUser(ctx context.Context, client *http.Client, accessToken, tierID, userAgent string) (pid string, authFailed, noProject bool) {
+func onboardAntigravityUser(ctx context.Context, client *http.Client, accessToken, tierID, userAgent string, device VirtualDeviceProfile) (pid string, authFailed, noProject bool) {
 	maxAttempts := getOnboardMaxAttempts()
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		payload, err := json.Marshal(map[string]any{
 			"tierId":   tierID,
-			"metadata": lcaMetadata,
+			"metadata": buildLCAMetadata(device),
 		})
 		if err != nil {
 			log.Error("antigravity", "onboardUser marshal failed", "error", err)

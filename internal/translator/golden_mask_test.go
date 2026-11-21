@@ -121,6 +121,7 @@ func TestPIIMaskGolden(t *testing.T) {
 // goldenField pulls the named section out of a golden file laid out as
 // "INPUT:\n...\nMASKED:\n...". Everything after the marker is the value.
 func goldenField(content, marker string) string {
+	content = strings.ReplaceAll(content, "\r\n", "\n")
 	_, rest, _ := strings.Cut(content, marker+":\n")
 	return strings.TrimRight(rest, "\n")
 }

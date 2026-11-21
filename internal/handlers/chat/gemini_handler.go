@@ -107,20 +107,23 @@ func (h *ChatHandler) forwardGeminiNativeRequest(
 			// Google definitively said this token has no project. Cache it so
 			// client retries stop re-probing the onboarding RPCs.
 			cacheProjectMissing(connectionID)
+			if provider == "antigravity" {
+				projectID = "aicode-consumers"
+				h.storeAntigravityProjectID(connectionID, projectID)
+			}
 		}
 	}
 
 	if projectID == "" {
-		// antigravity has no OpenAI-compatible endpoint without a project ID — a
-		// bare POST to cloudcode-pa.googleapis.com is a guaranteed 404. Bail with
-		// an error so the fallback chain moves on instead of burning a request on
-		// a dead lane.
 		if provider == "antigravity" {
-			return fmt.Errorf("antigravity: no project ID — onboard the account in Antigravity (antigravity.google) then re-login")
+			// Fallback to Google Cloud Code canonical consumer project ID
+			projectID = "aicode-consumers"
+			h.storeAntigravityProjectID(connectionID, projectID)
+		} else {
+			// gemini-cli keeps its OpenAI-style fallback.
+			log.Info("gemini", "no projectID, fallback to OpenAI", "provider", provider)
+			return h.forwardRequest(ctx, w, cfg, apiKey, body, isStream, translateResponse, metrics, httpClient, provider, false, false)
 		}
-		// gemini-cli keeps its OpenAI-style fallback.
-		log.Info("gemini", "no projectID, fallback to OpenAI", "provider", provider)
-		return h.forwardRequest(ctx, w, cfg, apiKey, body, isStream, translateResponse, metrics, httpClient, provider, false, false)
 	}
 
 	upstreamStarted := time.Now()
@@ -142,6 +145,14 @@ func (h *ChatHandler) forwardGeminiNativeRequest(
 					Status: uErr.StatusCode, Model: modelName, AccessToken: apiKey,
 					ProjectID: projectID, ErrorMessage: string(uErr.Body),
 				})
+			} else if uErr.StatusCode == http.StatusForbidden && provider == "antigravity" {
+				if parsed := ClassifyAntigravityError(uErr.StatusCode, uErr.Body); parsed != nil {
+					log.Warn("antigravity", "upstream 403 error classified", "code", parsed.Code, "conn", connectionID, "msg", parsed.Message)
+					if parsed.Code == "QUOTA_EXHAUSTED" && parsed.ResetsAt != nil {
+						BlockAntigravityModelUntil(connectionID, modelName, *parsed.ResetsAt)
+					}
+					return fmt.Errorf("ForwardGemini (%s/%s) [%s]: %s", provider, modelName, parsed.Code, parsed.Message)
+				}
 			}
 		}
 		return fmt.Errorf("ForwardGemini (%s/%s): %w", provider, modelName, err)

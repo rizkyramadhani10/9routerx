@@ -913,3 +913,63 @@ func TestStripCompetitivePrompts_RewritesOpenCodeBrandInSystemInstruction(t *tes
 		})
 	}
 }
+
+func TestSanitizeAntigravityProjectID(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string
+	}{
+		{"", "aicode-consumers"},
+		{"   ", "aicode-consumers"},
+		{"useful-spark-a1b2c", "aicode-consumers"},
+		{"bright-fuze-12345", "aicode-consumers"},
+		{"swift-wave-09af", "aicode-consumers"},
+		{"calm-flow-cafe12", "aicode-consumers"},
+		{"bold-core-beef", "aicode-consumers"},
+		{"cloudaicompanion-proj-9f8e7d6c5b4a", "aicode-consumers"},
+		{"my-gcp-production-project-123", "my-gcp-production-project-123"},
+		{"genuine-enterprise-gcp-pid", "genuine-enterprise-gcp-pid"},
+	}
+
+	for _, tt := range tests {
+		got := translator.SanitizeAntigravityProjectID(tt.in)
+		if got != tt.want {
+			t.Errorf("SanitizeAntigravityProjectID(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestWrapForAntigravity_SanitizesProjectID(t *testing.T) {
+	geminiBody := []byte(`{"contents":[{"role":"user","parts":[{"text":"ping"}]}]}`)
+
+	// Legacy fake PID -> aicode-consumers
+	wrapped, err := translator.WrapForAntigravity(geminiBody, "useful-spark-a1b2c", "gemini-2.5-flash")
+	if err != nil {
+		t.Fatalf("WrapForAntigravity: %v", err)
+	}
+	var env struct {
+		Project string `json:"project"`
+	}
+	if err := json.Unmarshal(wrapped, &env); err != nil {
+		t.Fatalf("unmarshal wrapped envelope: %v", err)
+	}
+	if env.Project != "aicode-consumers" {
+		t.Errorf("expected project aicode-consumers, got %q", env.Project)
+	}
+
+	// Real project preserved
+	realPID := "corp-production-gcp-99"
+	wrappedReal, err := translator.WrapForAntigravity(geminiBody, realPID, "gemini-2.5-flash")
+	if err != nil {
+		t.Fatalf("WrapForAntigravity real: %v", err)
+	}
+	var envReal struct {
+		Project string `json:"project"`
+	}
+	if err := json.Unmarshal(wrappedReal, &envReal); err != nil {
+		t.Fatalf("unmarshal wrapped real envelope: %v", err)
+	}
+	if envReal.Project != realPID {
+		t.Errorf("expected project %q, got %q", realPID, envReal.Project)
+	}
+}

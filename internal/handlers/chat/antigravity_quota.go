@@ -11,6 +11,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -411,6 +412,62 @@ const (
 	quotaMarkerQuotaExhausted    = "QUOTA_EXHAUSTED"
 	quotaMarkerIndividualQuota   = "Individual quota reached"
 )
+
+var (
+	tosViolationRegex     = regexp.MustCompile(`(?i)(TOS_VIOLATION|Terms of Service|disabled in this account)`)
+	quotaExhaustedRegex   = regexp.MustCompile(`(?i)(RESOURCE_EXHAUSTED|quota|rate\s*limit|exceeded)`)
+	permissionDeniedRegex = regexp.MustCompile(`(?i)(permission|caller does not have permission|not found|unsupported_client)`)
+)
+
+// AntigravityErrorClassification classifies 403 error responses from Google Antigravity endpoints.
+type AntigravityErrorClassification struct {
+	Code     string
+	Message  string
+	ResetsAt *time.Time
+}
+
+// ClassifyAntigravityError classifies 403 errors into actionable codes and cooldowns.
+func ClassifyAntigravityError(status int, body []byte) *AntigravityErrorClassification {
+	if status != http.StatusForbidden || len(body) == 0 {
+		return nil
+	}
+	bodyStr := string(body)
+
+	if tosViolationRegex.MatchString(bodyStr) {
+		return &AntigravityErrorClassification{
+			Code:    "TOS_VIOLATION",
+			Message: "Google account suspended for Terms of Service violation. Submit an appeal at https://forms.gle/hGzM9MEUv2azZsrb9 or connect a different account.",
+		}
+	}
+
+	if quotaExhaustedRegex.MatchString(bodyStr) {
+		resetTime := time.Now().UTC().Add(2 * time.Minute)
+		if dur, ok := extractResetDuration(body); ok {
+			resetTime = time.Now().UTC().Add(dur)
+		}
+		return &AntigravityErrorClassification{
+			Code:     "QUOTA_EXHAUSTED",
+			Message:  "Google Antigravity quota exceeded for this account. Cooling down.",
+			ResetsAt: &resetTime,
+		}
+	}
+
+	if strings.Contains(bodyStr, "UberProxy") || strings.Contains(bodyStr, "&Uuml;berProxy") || strings.Contains(bodyStr, "berProxy: Error 403") {
+		return &AntigravityErrorClassification{
+			Code:    "UPSTREAM_BLOCKED",
+			Message: "Google edge blocked this account/IP (UberProxy 403). Wait, switch egress IP/proxy, or re-auth the account.",
+		}
+	}
+
+	if permissionDeniedRegex.MatchString(bodyStr) {
+		return &AntigravityErrorClassification{
+			Code:    "PERMISSION_DENIED",
+			Message: "Google Antigravity permission or project error (403). Project ID may need re-provisioning.",
+		}
+	}
+
+	return nil
+}
 
 // AntigravityQuotaError bundles the inputs to HandleAntigravityQuotaError.
 // Kept as a struct: the handler takes 8 inputs and positional calls proved

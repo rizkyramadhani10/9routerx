@@ -124,4 +124,10 @@ func RegisterAll() {
 	Register("daoxe", func() Executor { return ForwardOpenAI })
 	Register("nan", func() Executor { return ForwardOpenAI })
 	Register("openadapter", func() Executor { return ForwardOpenAI })
+	Register("deepai", func() Executor { return ForwardDeepAI })
+	Register("freepi", func() Executor { return ForwardFreePi })
+	Register("venice", func() Executor { return ForwardVenice })
+	Register("ovh", func() Executor { return ForwardOpenAI })
+	Register("llmtr", func() Executor { return ForwardOpenAI })
+	Register("river", func() Executor { return ForwardOpenAI })
 }

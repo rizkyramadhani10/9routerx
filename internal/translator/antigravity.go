@@ -829,8 +829,26 @@ func fixAntigravityContents(req *GeminiRequest, model string) bool {
 	return false
 }
 
+var legacyFakePIDRegex = regexp.MustCompile(`(?i)^((useful|bright|swift|calm|bold)-(fuze|wave|spark|flow|core)-[a-f0-9]+|cloudaicompanion-proj-[a-f0-9]+)$`)
+
+// IsLegacyFakeProjectID returns true if pid matches legacy synthetic fake patterns.
+func IsLegacyFakeProjectID(pid string) bool {
+	return legacyFakePIDRegex.MatchString(pid)
+}
+
+// SanitizeAntigravityProjectID sanitizes legacy synthetic project IDs or empty strings
+// to the Google canonical consumer project ID "aicode-consumers", preserving genuine GCP project IDs.
+func SanitizeAntigravityProjectID(pid string) string {
+	pid = strings.TrimSpace(pid)
+	if pid == "" || IsLegacyFakeProjectID(pid) {
+		return "aicode-consumers"
+	}
+	return pid
+}
+
 // WrapForAntigravity wraps a standard Gemini request in Antigravity API envelope.
 func WrapForAntigravity(geminiBody []byte, projectID, modelName string) ([]byte, error) {
+	projectID = SanitizeAntigravityProjectID(projectID)
 	// The wire id is the registry's upstreamModelId with 9router's own effort
 	// notation stripped, not the bare synonym the lock and quota paths share.
 	// proxy.ForwardGemini normalises the model before calling this, so the
@@ -926,6 +944,7 @@ func ParseImageConfig(model string) (cleanModel, aspectRatio string) {
 
 // WrapAntigravityImageRequest builds an Antigravity request envelope for image generation.
 func WrapAntigravityImageRequest(prompt, base64Input, projectID, cleanModel, aspectRatio string) ([]byte, error) {
+	projectID = SanitizeAntigravityProjectID(projectID)
 	parts := []GeminiPart{}
 	if base64Input != "" {
 		parts = append(parts, GeminiPart{

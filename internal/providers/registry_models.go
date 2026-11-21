@@ -250,7 +250,7 @@ var ProviderModels = map[string][]string{
 	"tencent":              {"hunyuan-turbos-latest", "hunyuan-t1-latest"},
 	"together":             {"meta-llama/Llama-3.3-70B-Instruct-Turbo", "deepseek-ai/DeepSeek-R1", "Qwen/Qwen3-235B-A22B", "meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8", "BAAI/bge-large-en-v1.5", "togethercomputer/m2-bert-80M-8k-retrieval"},
 	"tokenrouter":          {"anthropic/claude-haiku-4.5", "anthropic/claude-sonnet-4.6", "anthropic/claude-opus-4.8", "anthropic/claude-opus-4.8-fast", "openai/gpt-5.4", "openai/gpt-5.4-mini", "openai/gpt-5.4-pro", "openai/gpt-5.5", "openai/gpt-5.6-sol", "google/gemini-3.5-flash", "google/gemini-3.6-flash", "deepseek/deepseek-v4-flash", "deepseek/deepseek-v4-pro", "qwen/qwen3-coder-next", "qwen/qwen3.7-max", "qwen/qwen3.8-max", "moonshotai/kimi-k2.7-code", "moonshotai/kimi-k3-free", "z-ai/glm-5.3-free", "z-ai/glm-5.2", "z-ai/glm-5-turbo", "x-ai/grok-4.5"},
-	"venice":               {"venice-uncensored-1-2", "zai-org-glm-5", "qwen3-235b-a22b-instruct-2507", "qwen3-coder-480b-a35b-instruct-turbo", "qwen3-vl-235b-a22b", "deepseek-v4-pro", "llama-3.3-70b", "hermes-3-llama-3.1-405b", "mistral-small-3-2-24b-instruct", "text-embedding-3-large", "text-embedding-bge-m3", "text-embedding-qwen3-8b", "venice-sd35", "flux-2-pro", "gpt-image-2"},
+	"venice":               {"deepseek-v4-1-flash-uncensored", "olafangensan-glm-4.7-flash-heretic", "venice-uncensored-1-2", "qwen3-coder-480b-a35b-instruct-turbo", "nvidia-nemotron-3-nano-30b-a3b", "nvidia-nemotron-3-ultra-550b-a55b", "zai-org-glm-5", "qwen3-235b-a22b-instruct-2507", "qwen3-vl-235b-a22b", "deepseek-v4-pro", "llama-3.3-70b", "hermes-3-llama-3.1-405b", "mistral-small-3-2-24b-instruct", "text-embedding-3-large", "text-embedding-bge-m3", "text-embedding-qwen3-8b", "venice-sd35", "flux-2-pro", "gpt-image-2"},
 	"vertex":               {"gemini-4-argon", "gemini-3.1-pro-preview", "gemini-3.1-flash-lite-preview", "gemini-3-flash-preview", "gemini-2.5-flash", "veo-3.1-generate-preview", "veo-3.1-fast-generate-preview", "veo-3.0-generate-001", "veo-2.0-generate-001"},
 	"vertex-partner":       {"deepseek-ai/deepseek-v3.2-maas", "qwen/qwen3-next-80b-a3b-thinking-maas", "qwen/qwen3-next-80b-a3b-instruct-maas", "zai-org/glm-5-maas"},
 	"volcengine-ark":       {"Doubao-Seed-2.0-Code", "Doubao-Seed-2.0-pro", "Doubao-Seed-2.0-lite", "Doubao-Seed-Code", "DeepSeek-V4-Flash", "DeepSeek-V4-Pro", "GLM-5.1", "MiniMax-M2.7", "Kimi-K2.6"},
@@ -266,6 +266,19 @@ var ProviderModels = map[string][]string{
 	"zcode":                {"glm-5.3", "glm-5.3-flash"},
 	"atmorouter":           {"cc/claude-sonnet-4-6", "cc/claude-opus-4-7", "cx/gpt-5.6-sol", "cb/gemini-3.1-pro", "cbcn/glm-5.3", "ali/kimi-k2.7-code", "ali/qwen3.8-max", "ali/deepseek-v4.1-flash"},
 	"runcrate":             {"deepseek-ai/DeepSeek-V4.1-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3", "zai-org/GLM-5.3-Flash", "Qwen/Qwen3.8-Flash", "openai/gpt-oss-120b"},
+	"deepai":               {"standard", "fast", "smart", "genius", "creativity", "deepseek-v4.1-flash", "deepseek-v4-flash"},
+	"dai":                  {"standard", "fast", "smart", "genius", "creativity", "deepseek-v4.1-flash", "deepseek-v4-flash"},
+	"freepi":               {"particle", "deepseek-v4.1-flash", "glm-5.3-flash", "deepseek-v4-flash", "deepseek-v4-pro", "deepseek-v4.1-flash-1017-ultrafast", "gemini-4-carbon", "gemini-4-hydrogen"},
+	"fp":                   {"particle", "deepseek-v4.1-flash", "glm-5.3-flash", "deepseek-v4-flash", "deepseek-v4-pro", "deepseek-v4.1-flash-1017-ultrafast", "gemini-4-carbon", "gemini-4-hydrogen"},
+	"ovh":                  {"Qwen3.6-27B", "Qwen3.8-27B", "Qwen3.5-397B-A17B", "gpt-oss-120b", "gpt-oss-20b", "Mistral-Small-3.2-24B-Instruct-2506", "Meta-Llama-3_3-70B-Instruct", "Qwen2.5-VL-72B-Instruct"},
+	"llmtr":                {"llmtr-default", "vendor/name"},
+	"lt":                   {"llmtr-default", "vendor/name"},
+	"river":                {"deepseek-ai/DeepSeek-V4.1-Flash", "zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4-Flash-0731", "nvidia/GLM-5.2-NVFP4", "nvidia/Kimi-K2.6-NVFP4", "Qwen/Qwen3.5-9B", "Qwen/Qwen3.6-35B-A3B-FP8", "XiaomiMiMo/MiMo-V2.6-Flash-RL"},
+	"arena-ai":             {"gpt-5.5-instant", "gemini-3.1-pro-preview", "gemini-3.6-flash", "gemini-3-flash", "grok-4.20-beta-0309-reasoning", "glm-5", "qwen3.7-plus", "gpt-5.1-high", "minimax-m3", "kimi-k2-thinking-turbo", "o3-2025-04-16", "claude-haiku-4-5-20251001", "deepseek-v3", "deepseek-r1"},
+	"arena":                {"gpt-5.5-instant", "gemini-3.1-pro-preview", "gemini-3.6-flash", "gemini-3-flash", "grok-4.20-beta-0309-reasoning", "glm-5", "qwen3.7-plus", "gpt-5.1-high", "minimax-m3", "kimi-k2-thinking-turbo", "o3-2025-04-16", "claude-haiku-4-5-20251001", "deepseek-v3", "deepseek-r1"},
+	"kimi-web":             {"k3", "k2d6"},
+	"kweb":                 {"k3", "k2d6"},
+	"cgw":                  {"gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.1", "gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "o4-mini", "o3", "chatgpt-4o-latest", "auto"},
 }
 
 // ProviderModelKinds maps provider alias/ID → model id → service kind for the

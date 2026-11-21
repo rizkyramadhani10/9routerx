@@ -90,4 +90,12 @@ var RegistryAliases = map[string]string{
 	"xiaomi-tokenplan":    "xmtp",
 	"zed":                 "zd",
 	"hcnsec":              "hc",
+	"deepai":              "dai",
+	"freepi":              "fp",
+	"ovh":                 "ovh",
+	"llmtr":               "lt",
+	"river":               "river",
+	"arena-ai":            "arena",
+	"kimi-web":            "kweb",
+	"chatgpt-web":         "cgw",
 }

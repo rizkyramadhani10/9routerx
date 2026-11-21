@@ -5209,6 +5209,22 @@ export const BUILTIN_MODELS_BY_PROVIDER: Record<string, ProviderModel[]> = {
   ],
   "venice": [
     {
+      "id": "deepseek-v4-1-flash-uncensored",
+      "name": "DeepSeek V4.1 Flash Uncensored"
+    },
+    {
+      "id": "olafangensan-glm-4.7-flash-heretic",
+      "name": "GLM 4.7 Flash Heretic"
+    },
+    {
+      "id": "nvidia-nemotron-3-nano-30b-a3b",
+      "name": "NVIDIA Nemotron 3 Nano 30B"
+    },
+    {
+      "id": "nvidia-nemotron-3-ultra-550b-a55b",
+      "name": "NVIDIA Nemotron 3 Ultra 550B"
+    },
+    {
       "id": "venice-uncensored-1-2",
       "name": "Venice Uncensored 1.2"
     },

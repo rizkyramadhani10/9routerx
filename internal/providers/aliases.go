@@ -151,6 +151,23 @@ var ProviderAliasMap = map[string]string{
 	"atmo":     "atmorouter",
 	"rc":       "runcrate",
 	"hc":       "hcnsec",
+	"dai":            "deepai",
+	"deepai-free":    "deepai",
+	"fp":             "freepi",
+	"free-pi":        "freepi",
+	"kepler":         "ovh",
+	"ovh-kepler":     "ovh",
+	"kepler-ai":      "ovh",
+	"lt":             "llmtr",
+	"river-ai":       "river",
+	"chatgpt-cookie": "chatgpt-web",
+	"kweb":           "kimi-web",
+	"kimi-cookie":    "kimi-web",
+	"arena":          "arena-ai",
+	"lmsys":          "arena-ai",
+	"arena-web":      "arena-ai",
+	"venice-ai":      "venice",
+	"veniceai":       "venice",
 }
 
 // ResolveAlias returns the canonical provider ID for an alias, or the alias itself if not found.

@@ -6,6 +6,7 @@ import (
 	json "encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -639,5 +640,46 @@ func TestAntigravityRoster_DropsUnservedModel(t *testing.T) {
 	}
 	if !IsAntigravityModelBlocked(connID, "claude-opus-5-5") {
 		t.Errorf("unserved model must be blocked from routing")
+	}
+}
+
+func TestClassifyAntigravityError(t *testing.T) {
+	// 1. TOS_VIOLATION
+	tosBody := []byte(`{"error":{"code":403,"message":"This service has been disabled in this account for violation of Terms of Service.","details":[{"reason":"TOS_VIOLATION"}]}}`)
+	c1 := ClassifyAntigravityError(403, tosBody)
+	if c1 == nil || c1.Code != "TOS_VIOLATION" {
+		t.Errorf("expected TOS_VIOLATION, got %+v", c1)
+	}
+	if !strings.Contains(c1.Message, "Terms of Service") || !strings.Contains(c1.Message, "forms.gle") {
+		t.Errorf("expected TOS message with appeal link, got %q", c1.Message)
+	}
+
+	// 2. QUOTA_EXHAUSTED
+	quotaBody := []byte(`{"error":{"message":"RESOURCE_EXHAUSTED: Quota exceeded for quota metric 'GenerateContent requests'"}}`)
+	c2 := ClassifyAntigravityError(403, quotaBody)
+	if c2 == nil || c2.Code != "QUOTA_EXHAUSTED" {
+		t.Errorf("expected QUOTA_EXHAUSTED, got %+v", c2)
+	}
+	if c2.ResetsAt == nil || !c2.ResetsAt.After(time.Now()) {
+		t.Errorf("expected future reset time, got %+v", c2.ResetsAt)
+	}
+
+	// 3. UPSTREAM_BLOCKED
+	uberBody := []byte(`<html><title>&Uuml;berProxy: Error 403</title><body>UberProxy 403 Forbidden</body></html>`)
+	c3 := ClassifyAntigravityError(403, uberBody)
+	if c3 == nil || c3.Code != "UPSTREAM_BLOCKED" {
+		t.Errorf("expected UPSTREAM_BLOCKED, got %+v", c3)
+	}
+
+	// 4. PERMISSION_DENIED
+	permBody := []byte(`{"error":{"status":"PERMISSION_DENIED","message":"caller does not have permission"}}`)
+	c4 := ClassifyAntigravityError(403, permBody)
+	if c4 == nil || c4.Code != "PERMISSION_DENIED" {
+		t.Errorf("expected PERMISSION_DENIED, got %+v", c4)
+	}
+
+	// 5. Non-403 status should return nil
+	if c5 := ClassifyAntigravityError(429, quotaBody); c5 != nil {
+		t.Errorf("expected nil for 429 status, got %+v", c5)
 	}
 }
