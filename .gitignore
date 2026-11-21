@@ -146,3 +146,8 @@ __pycache__/
 
 # No-emoji icon audit screenshots (local evidence only)
 /audit-screens-noemoji/
+
+# local ops artifacts
+_backup_bins/
+.local-patches/
+*.exe
