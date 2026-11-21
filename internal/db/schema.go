@@ -907,6 +907,9 @@ func EnsureCoreSchema(db *sql.DB) error {
 	if db == nil {
 		return fmt.Errorf("core schema: nil db")
 	}
+	if err := MigrateLegacyNodeTables(db); err != nil {
+		return err
+	}
 	for _, t := range coreSchema() {
 		if err := ensureTable(db, t); err != nil {
 			return err
