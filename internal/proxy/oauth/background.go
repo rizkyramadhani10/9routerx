@@ -80,6 +80,27 @@ func SelectConnectionsNeedingRefresh(conns []*models.ProviderConnection, now tim
 		}
 		exp, err := time.Parse(time.RFC3339, strings.TrimSpace(data.ExpiresAt))
 		if err != nil {
+			// No usable expiresAt means "unknown, assume stale". Several
+			// providers (AWS SSO OIDC / Kiro among them) store the access
+			// token without an expiresAt field at all, and the previous
+			// `continue` here made them permanently ineligible for the
+			// background refresh: the loop never refreshed them, the token
+			// eventually went stale upstream, and every request answered 403
+			// "The bearer token included in the request is invalid" while the
+			// refresh grant sitting in the same row was still perfectly good.
+			//
+			// Refreshing an unexpired token is harmless (the provider issues a
+			// new one and the row is rewritten with a real expiresAt), while
+			// skipping a stale one costs the whole account. The per-connection
+			// OAuth failure lock above still parks a grant the provider
+			// actually rejected, so this cannot hammer the token endpoint.
+			out = append(out, ConnectionNeedingRefresh{
+				ID:                   c.ID,
+				Provider:             c.Provider,
+				RefreshToken:         data.RefreshToken,
+				AccessToken:          data.AccessToken,
+				ProviderSpecificData: StringMap(data.PSD),
+			})
 			continue
 		}
 		if exp.Sub(now) < backgroundRefreshLead {

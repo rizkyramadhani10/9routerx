@@ -52,10 +52,54 @@ var bodyTriggers = []struct {
 	{"too many requests", KindRateLimit},
 }
 
+// authTriggers is the vocabulary that marks an authentication refusal arriving
+// under a status the free-tier rules would otherwise read as a tier signal.
+//
+// AWS (CodeWhisperer / Kiro) answers a stale or revoked bearer token with 403
+// and the body {"message":"The bearer token included in the request is
+// invalid."} — not with 401. Read by status alone that is a "forbidden" free
+// tier event, and for a monthly tier it parks the ENTIRE provider until the
+// 1st of next month while the real fault is one connection whose token needs a
+// refresh. The same shape shows up on Azure deployments, Anthropic-compatible
+// proxies and several OpenAI-compatible gateways.
+//
+// The phrases are deliberately credential-specific: a bare "unauthorized" is
+// NOT listed, because the OpenCode-style gates answer "FreeTierError ...
+// unauthorized for this egress" and that IS a free-tier refusal worth falling
+// back on.
+var authTriggers = []string{
+	"bearer token",
+	"token included in the request is invalid",
+	"invalid token",
+	"token has expired",
+	"token is expired",
+	"expired token",
+	"invalid_grant",
+	"invalid api key",
+	"incorrect api key",
+	"api key not valid",
+}
+
+// isAuthRefusal reports whether the body is an authentication/credential
+// refusal rather than a free-tier limit.
+func isAuthRefusal(body []byte) bool {
+	if len(body) == 0 {
+		return false
+	}
+	lower := strings.ToLower(string(body))
+	for _, needle := range authTriggers {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
+}
+
 // ClassifyFreeTierError reports which free-tier family an upstream failure
 // belongs to.
 //
 // Status rules first, then the body vocabulary:
+//   - an auth refusal is never a tier event, whatever status it wears;
 //   - 429 is a rate limit (the body may refine it to abuse/quota wording);
 //   - 403 is a free-tier refusal (the body may refine it the same way);
 //   - every other 4xx is KindNone — a 400/401 is a config or request bug and
@@ -65,6 +109,15 @@ var bodyTriggers = []struct {
 //     free tier.
 func ClassifyFreeTierError(statusCode int, body []byte) FreeTierErrorKind {
 	refined := classifyBody(body)
+
+	// A credential refusal is a connection problem, not a spent allowance.
+	// Only consulted when the body named no free-tier condition at all, so an
+	// explicit "FreeTierError ... quota" still wins over an incidental
+	// "token" mention.
+	if refined == KindNone && isAuthRefusal(body) {
+		return KindNone
+	}
+
 	switch {
 	case statusCode == http.StatusTooManyRequests:
 		if refined == KindAbuse {

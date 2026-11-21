@@ -426,11 +426,21 @@ func (h *ChatHandler) handleAccountFallback(
 				}
 				// Auto-prune marking (F13): the credential failure is stamped
 				// on the connection for the sweep and the dashboard badge.
-				if ue.StatusCode == http.StatusUnauthorized || ue.StatusCode == http.StatusForbidden || ue.StatusCode == http.StatusPaymentRequired {
+				//
+				// A refreshable token refusal is excluded. It earns the
+				// cooldown above and nothing more: disabling the connection
+				// removes it from the pool until an operator re-enables it,
+				// which turned one request for an unavailable model into four
+				// permanently inactive Kiro accounts that still had quota.
+				refreshable := isRefreshableTokenRefusal(strings.ToLower(errorText))
+				if !refreshable && (ue.StatusCode == http.StatusUnauthorized || ue.StatusCode == http.StatusForbidden || ue.StatusCode == http.StatusPaymentRequired) {
 					if err := h.Repo.MarkConnectionDisabledReason(connObj.ID,
 						fmt.Sprintf("upstream %d: %s", ue.StatusCode, strings.TrimSpace(errorText)), time.Now()); err != nil {
 						log.Warn("fallback", "mark disabled reason failed", "conn", connObj.ID, "error", err)
 					}
+				} else if refreshable {
+					log.Info("fallback", "token refusal kept the connection active (refreshable)",
+						"conn", connObj.ID, "status", ue.StatusCode)
 				}
 				h.getSessionAffinity().EvictConnection(connObj.ID)
 			}
@@ -1896,6 +1906,46 @@ func isAccountAuthFailure(lower string) bool {
 		strings.Contains(lower, "invalid api key") ||
 		strings.Contains(lower, "organization is not supported") ||
 		strings.Contains(lower, "insufficient funds for organization")
+}
+
+// isRefreshableTokenRefusal reports whether a refusal is the kind a token
+// refresh can clear, rather than proof that the credential is dead.
+//
+// AWS CodeWhisperer (Kiro) answers a stale bearer token with 403 and
+// {"message":"The bearer token included in the request is invalid."} — not
+// with 401. That wording matches none of isAccountAuthFailure's needles, so the
+// failover loop read it as a plain 403 and took the credential-failure branch:
+// it stamped disabledReason and set isActive = 0. One request for a model the
+// account does not serve therefore knocked the whole connection out of the pool
+// permanently, and because all four Kiro accounts were tried in the same
+// request, all four went inactive while every one of them still had quota.
+//
+// The distinction this draws is deliberate: a refreshable refusal earns a
+// cooldown and a refresh attempt, never a permanent disable. Only wording that
+// says the credential itself is gone (account suspended/disabled, invalid key,
+// invalid_grant) keeps the auto-prune path.
+func isRefreshableTokenRefusal(lower string) bool {
+	if lower == "" {
+		return false
+	}
+	// An explicit account-level verdict is not refreshable, whatever else the
+	// body says.
+	if strings.Contains(lower, "account suspended") ||
+		strings.Contains(lower, "account disabled") ||
+		strings.Contains(lower, "invalid_grant") ||
+		strings.Contains(lower, "incorrect api key") ||
+		strings.Contains(lower, "invalid api key") {
+		return false
+	}
+	return strings.Contains(lower, "bearer token") ||
+		strings.Contains(lower, "token included in the request is invalid") ||
+		strings.Contains(lower, "invalid token") ||
+		strings.Contains(lower, "token expired") ||
+		strings.Contains(lower, "token has expired") ||
+		strings.Contains(lower, "token is expired") ||
+		strings.Contains(lower, "expired token") ||
+		strings.Contains(lower, "authentication expired") ||
+		strings.Contains(lower, "no credentials")
 }
 
 // isModelQuotaText reports a refusal that names one model's quota rather than

@@ -3,6 +3,8 @@ package proxy
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	json "encoding/json/v2"
 	"fmt"
 	"net/http"
@@ -145,6 +147,24 @@ func ForwardKimchi(ctx context.Context, client *http.Client, cfg *providers.Prov
 // and the profile ARN travels in `x-amzn-codewhisperer-profile-arn`.
 func ForwardKiro(ctx context.Context, client *http.Client, cfg *providers.ProviderConfig, apiKey string, body []byte, isStream bool, psd map[string]any) (*http.Response, error) {
 	clean := cleanKiroBody(body)
+
+	// profileArn is required on BOTH channels. Verified live against
+	// q.us-east-1.amazonaws.com/generateAssistantResponse: the header alone
+	// answers 400 "profileArn is required for this request.", the body field
+	// alone answers the same 400, and only both together reach the model.
+	// The upstream Node build carries a shared default per auth method
+	// (KIRO_DEFAULT_PROFILE_ARNS), which is what keeps a Builder ID account
+	// without a resolved ARN usable — the Go port dropped it on the proxy
+	// path and every such connection 400'd.
+	profileArn := resolveKiroProfileARN(psd)
+	clean = kiroInjectProfileArn(clean, profileArn)
+
+	// The Amazon surfaces gate on the client identity string: a UA that does
+	// not look like a current Kiro IDE answers 400 "This version of Kiro is
+	// no longer supported." (the old `AWS-SDK-JS/3.0.0 kiro-ide/1.0.0` is
+	// rejected; KiroIDE-0.10.32 is rejected too, KiroIDE-1.0.0 passes).
+	ua, amzUA := kiroFingerprintUserAgent(kiroMachineID(psd, apiKey))
+
 	endpoints := kiroEndpoints(cfg, psd)
 
 	var lastErr error
@@ -156,15 +176,15 @@ func ForwardKiro(ctx context.Context, client *http.Client, cfg *providers.Provid
 			"Amz-Sdk-Request":                 "attempt=1; max=3",
 			"Amz-Sdk-Invocation-Id":           invocationID,
 			"Accept":                          "application/vnd.amazon.eventstream",
-			"User-Agent":                      "AWS-SDK-JS/3.0.0 kiro-ide/1.0.0",
-			"X-Amz-User-Agent":                "aws-sdk-js/3.0.0 kiro-ide/1.0.0",
+			"User-Agent":                      ua,
+			"X-Amz-User-Agent":                amzUA,
 			"x-amzn-kiro-agent-mode":          "spec",
 			"x-amzn-codewhisperer-machine-id": "kiro-desktop",
 		}
 		if apiKey != "" {
 			headers["x-amz-sso-bearer"] = apiKey
 		}
-		if profileArn, ok := psd["profileArn"].(string); ok && profileArn != "" {
+		if profileArn != "" {
 			headers["x-amzn-codewhisperer-profile-arn"] = profileArn
 		}
 		if tokenType := kiroTokenType(psd); tokenType != "" {
@@ -205,6 +225,113 @@ func kiroTokenType(psd map[string]any) string {
 	default:
 		return ""
 	}
+}
+
+// Kiro's shared public profile ARNs, ported from upstream
+// open-sse/config/kiroConstants.js KIRO_DEFAULT_PROFILE_ARNS. Builder ID and
+// social (Google/GitHub) sign-ins are bound to different shared CodeWhisperer
+// profiles, and an account that never resolved its own ARN still has to name
+// one: the data plane rejects a request with neither the header nor the body
+// field, even when the token itself is perfectly valid.
+const (
+	kiroDefaultProfileARNBuilder = "arn:aws:codewhisperer:us-east-1:638616132270:profile/AAAACCCCXXXX"
+	kiroDefaultProfileARNSocial  = "arn:aws:codewhisperer:us-east-1:699475941385:profile/EHGA3GRVQMUK"
+)
+
+// resolveKiroProfileARN picks the profile ARN for a connection: the one the
+// connection resolved at login, else the shared default for its auth method.
+// Mirrors upstream resolveDefaultProfileArn.
+func resolveKiroProfileARN(psd map[string]any) string {
+	if psd == nil {
+		return kiroDefaultProfileARNBuilder
+	}
+	if arn, ok := psd["profileArn"].(string); ok {
+		if arn = strings.TrimSpace(arn); arn != "" {
+			return arn
+		}
+	}
+	switch authMethod, _ := psd["authMethod"].(string); authMethod {
+	case "google", "github":
+		return kiroDefaultProfileARNSocial
+	default:
+		return kiroDefaultProfileARNBuilder
+	}
+}
+
+// kiroInjectProfileArn writes profileArn into the request envelope when it is
+// missing. The header alone is not enough: measured against the live data
+// plane, a body without the field answers 400 "profileArn is required for
+// this request." no matter what the header says, and the same is true the
+// other way round. Both channels have to carry it.
+//
+// A body that already names a profile keeps it — a MITM passthrough is
+// forwarded as the client sent it.
+func kiroInjectProfileArn(body []byte, profileArn string) []byte {
+	if profileArn == "" {
+		return body
+	}
+	var m map[string]any
+	if err := json.Unmarshal(body, &m, handlerutil.UpstreamBody); err != nil {
+		return body
+	}
+	if existing, ok := m["profileArn"].(string); ok && strings.TrimSpace(existing) != "" {
+		return body
+	}
+	m["profileArn"] = profileArn
+	out, err := json.Marshal(m)
+	if err != nil {
+		return body
+	}
+	return out
+}
+
+// Kiro client identity constants, ported from upstream
+// open-sse/services/kiroModels.js. The data plane parses the KiroIDE-<version>
+// token out of the User-Agent and refuses anything it considers retired, so
+// these have to track a build Kiro still accepts. 1.0.0 is verified working;
+// 0.10.32 and the bare `AWS-SDK-JS/3.0.0 kiro-ide/1.0.0` shape are not.
+const (
+	kiroRuntimeSDKVersion = "1.0.0"
+	kiroIDEVersion        = "1.0.0"
+	kiroAgentOS           = "windows"
+	kiroAgentOSVersion    = "10.0.26200"
+	kiroNodeVersion       = "22.21.1"
+)
+
+// kiroMachineID derives a stable per-account fingerprint from whatever
+// identifier the connection has, so one account always presents the same
+// machine id. Mirrors upstream buildKiroFingerprintHeaders' seed order.
+func kiroMachineID(psd map[string]any, apiKey string) string {
+	seed := ""
+	if psd != nil {
+		for _, field := range []string{"clientId", "refreshToken", "profileArn"} {
+			if v, ok := psd[field].(string); ok && strings.TrimSpace(v) != "" {
+				seed = v
+				break
+			}
+		}
+	}
+	if seed == "" {
+		seed = apiKey
+	}
+	if seed == "" {
+		seed = "kiro-anonymous"
+	}
+	sum := sha256.Sum256([]byte(seed))
+	return hex.EncodeToString(sum[:])
+}
+
+// kiroFingerprintUserAgent builds the two identity headers Kiro validates.
+// The long form carries the SDK/OS/runtime tokens the upstream SDK emits; the
+// short x-amz-user-agent carries just the SDK and the IDE tag.
+func kiroFingerprintUserAgent(machineID string) (string, string) {
+	ua := fmt.Sprintf(
+		"aws-sdk-js/%s ua/2.1 os/%s#%s lang/js md/nodejs#%s api/codewhispererruntime#%s m/N,E KiroIDE-%s-%s",
+		kiroRuntimeSDKVersion, kiroAgentOS, kiroAgentOSVersion, kiroNodeVersion,
+		kiroRuntimeSDKVersion, kiroIDEVersion, machineID,
+	)
+	amz := fmt.Sprintf("aws-sdk-js/%s KiroIDE-%s-%s", kiroRuntimeSDKVersion, kiroIDEVersion, machineID)
+	return ua, amz
 }
 
 // kiroEndpointFallbackStatus is upstream KIRO_ENDPOINT_FALLBACK_STATUSES: an

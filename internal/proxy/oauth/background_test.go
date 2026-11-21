@@ -42,9 +42,17 @@ func TestSelectConnectionsNeedingRefresh(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "missing expiry is not due",
+			// Changed deliberately: an OAuth row with a refresh grant but no
+			// usable expiresAt used to be skipped forever, which is exactly
+			// how four Kiro (AWS SSO OIDC) accounts sat with a stale access
+			// token and a perfectly good refresh grant while every request
+			// answered 403 "The bearer token included in the request is
+			// invalid". Unknown expiry means "assume stale and refresh";
+			// refreshing an unexpired token is harmless, skipping a stale one
+			// costs the account.
+			name: "missing expiry is due (assume stale)",
 			conn: mk("c5", "oauth", `{"refreshToken":"rt"}`),
-			want: false,
+			want: true,
 		},
 		{
 			name: "parked connection is not retried on every tick",

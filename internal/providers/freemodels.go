@@ -517,7 +517,20 @@ func FreeRegimeFor(providerID, modelID string) (string, bool) {
 					}
 				}
 			}
+			// A named model the catalogue does not list for this provider is
+			// NOT the provider's free tier: it is a typo, a retired model, or
+			// a router mode that only some vendors understand ("auto",
+			// "free", "efficient"). Borrowing the provider's regime for it
+			// turns one bad request into a tier-sized cooldown — a monthly
+			// provider parked until the 1st of next month by a single
+			// mistyped model id. Report "unknown" so the caller falls back to
+			// the short-cooldown family instead.
+			return "", false
 		}
+		// No model named: the provider's own regime stands in. A provider's
+		// rows share one regime in every catalogue block, so this is the
+		// right answer for callers that only know the provider (the health
+		// endpoint, the fallback chain's ordering).
 		for _, entry := range freeModelCatalog {
 			if entry.Provider == pid && freeBudgetGrantsAccess(entry.FreeType) {
 				return entry.FreeType, true

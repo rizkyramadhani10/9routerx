@@ -61,13 +61,18 @@ func IsPrivateIP(ip net.IP) bool {
 }
 
 // IsPrivateNetworkingAllowed reports whether connections to private/local IPs
-// are globally permitted (default: true for Tailscale/VPS mesh, unless ALLOW_PRIVATE_NETWORKING=false).
+// are globally permitted via ALLOW_PRIVATE_NETWORKING=true/1.
+//
+// The default is closed on purpose. A deployment that legitimately needs a
+// private target — a provider behind a Tailscale overlay, an ollama on a LAN
+// address — opts in through the environment (or the .env next to the binary),
+// which is visible in the config instead of being implied by the build.
 func IsPrivateNetworkingAllowed() bool {
 	v := strings.TrimSpace(os.Getenv("ALLOW_PRIVATE_NETWORKING"))
 	if b, err := strconv.ParseBool(v); err == nil {
 		return b
 	}
-	return true
+	return false
 }
 
 // NewSafeDialer returns a *net.Dialer equipped with an active socket ControlContext
