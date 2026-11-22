@@ -37,10 +37,10 @@ const (
 	connectionProbeTimeout = 15 * time.Second
 	// connectionProxyProbeTimeout is the pre-flight proxy budget for a
 	// connection test. Upstream used 5s to mirror the pool test, but
-	// relay-backed tunnels (bringyour.com) answer in ~5.1s, so a working
-	// proxy failed the pre-flight and the connection was marked broken
-	// before the real probe ever ran. 12s matches proxyPoolProbeTimeout.
-	connectionProxyProbeTimeout = 12 * time.Second
+	// relay-backed tunnels (bringyour.com) answer in 4.4s-11.5s, so a
+	// working proxy failed the pre-flight and the connection was marked
+	// broken before the real probe ever ran. Matches proxyPoolProbeTimeout.
+	connectionProxyProbeTimeout = 20 * time.Second
 
 	codexCLIVersion          = providers.CodexCLIVersion
 	grokCLIProbeURL          = "https://cli-chat-proxy.grok.com/v1/user"
@@ -233,14 +233,50 @@ var oauthProbeConfigs = map[string]oauthProbeConfig{
 		body:         `{"model":"` + providers.NousValidationModel + `","messages":[{"role":"user","content":"` + probeMessageContent + `"}],"max_tokens":1,"stream":false}`,
 		refreshable:  true,
 	},
-	"cursor":         {tokenExists: true},
-	"kilocode":       {url: kilocodeProbeURL, method: http.MethodGet, authHeader: "Authorization", authPrefix: "Bearer "},
-	"cline":          {refreshable: true},
-	"clinepass":      {refreshable: true},
-	"freebuff":       {},
-	"gitlab":         {url: "https://gitlab.com/api/v4/user", method: http.MethodGet, authHeader: "Authorization", authPrefix: "Bearer "},
-	"codebuddy-cn":   {tokenExists: true},
-	"codebuddy-intl": {tokenExists: true},
+	"cursor":    {tokenExists: true},
+	"kilocode":  {url: kilocodeProbeURL, method: http.MethodGet, authHeader: "Authorization", authPrefix: "Bearer "},
+	"cline":     {refreshable: true},
+	"clinepass": {refreshable: true},
+	"freebuff":  {},
+	"gitlab":    {url: "https://gitlab.com/api/v4/user", method: http.MethodGet, authHeader: "Authorization", authPrefix: "Bearer "},
+	// codebuddy probes used to be tokenExists only, so an account whose
+	// credits were exhausted (429 code 14018) still reported "valid" and the
+	// fleet kept routing to it. The gateway answers a real stream request
+	// with 200, 401 (dead token), 429 (no credits) or 400 code 11128/11101
+	// ("request illegal"/"non-stream unsupported") — the last two prove the
+	// token authenticated, so they are accepted as reachable-but-unusable.
+	"codebuddy-cn": {
+		url:          "https://www.codebuddy.cn/v2/chat/completions",
+		method:       http.MethodPost,
+		authHeader:   "Authorization",
+		authPrefix:   "Bearer ",
+		extraHeaders: codebuddyProbeHeaders("www.codebuddy.cn"),
+		body:         codebuddyProbeBody,
+		acceptStatuses: []int{
+			http.StatusBadRequest,      // 11101/11128: token OK, request shape refused
+			http.StatusTooManyRequests, // 14018: credits exhausted
+		},
+		softFailMessage: map[int]string{
+			http.StatusTooManyRequests: "Connected, but CodeBuddy credits are exhausted. Buy add-on packs at https://www.codebuddy.ai/profile/usage.",
+		},
+		refreshable: true,
+	},
+	"codebuddy-intl": {
+		url:          "https://www.codebuddy.ai/v2/chat/completions",
+		method:       http.MethodPost,
+		authHeader:   "Authorization",
+		authPrefix:   "Bearer ",
+		extraHeaders: codebuddyProbeHeaders("www.codebuddy.ai"),
+		body:         codebuddyProbeBody,
+		acceptStatuses: []int{
+			http.StatusBadRequest,
+			http.StatusTooManyRequests,
+		},
+		softFailMessage: map[int]string{
+			http.StatusTooManyRequests: "Connected, but CodeBuddy credits are exhausted. Buy add-on packs at https://www.codebuddy.ai/profile/usage.",
+		},
+		refreshable: true,
+	},
 	// The stored credential only authorizes the account API; model access
 	// needs a minted LLM token, so the test walks both layers (probeZed).
 	"windsurf":  {tokenExists: true},
@@ -444,28 +480,43 @@ func probeProxyURL(ctx context.Context, proxyURLStr string) error {
 	if err != nil {
 		return fmt.Errorf("invalid proxy URL format")
 	}
-	ctx, cancel := context.WithTimeout(ctx, connectionProxyProbeTimeout)
-	defer cancel()
 
-	tr := proxy.NewSafeTransport()
-	tr.Proxy = http.ProxyURL(parsed)
-	client := &http.Client{
-		Transport: tr,
-		Timeout:   connectionProxyProbeTimeout,
+	// Relay-backed pools (bringyour.com tunnels) answer in 4.4s-11.5s with a
+	// heavy tail and occasional outright stalls on the first hop, so a single
+	// attempt reports a healthy proxy dead. Two attempts inside the outer
+	// budget keep a transient stall from failing the connection test, while a
+	// proxy that is genuinely down fails both and still reports quickly.
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		attemptCtx, cancel := context.WithTimeout(ctx, connectionProxyProbeTimeout)
+		tr := proxy.NewSafeTransport()
+		tr.Proxy = http.ProxyURL(parsed)
+		client := &http.Client{
+			Transport: tr,
+			Timeout:   connectionProxyProbeTimeout,
+		}
+		req, reqErr := http.NewRequestWithContext(attemptCtx, http.MethodGet, "https://www.google.com/generate_204", nil)
+		if reqErr != nil {
+			cancel()
+			return reqErr
+		}
+		resp, doErr := client.Do(req)
+		if doErr == nil {
+			status := resp.StatusCode
+			resp.Body.Close()
+			cancel()
+			tr.CloseIdleConnections()
+			if status >= 400 {
+				lastErr = fmt.Errorf("Proxy test failed with status %d", status)
+				continue
+			}
+			return nil
+		}
+		cancel()
+		tr.CloseIdleConnections()
+		lastErr = fmt.Errorf("Proxy test failed: %s", doErr.Error())
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://www.google.com/generate_204", nil)
-	if err != nil {
-		return err
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("Proxy test failed: %s", err.Error())
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("Proxy test failed with status %d", resp.StatusCode)
-	}
-	return nil
+	return lastErr
 }
 
 // probeAPIKeyConnection ports testApiKeyConnection: compatible nodes plus the
@@ -921,7 +972,36 @@ func probeAccountHeaders(psd map[string]any) map[string]string {
 	return out
 }
 
-// classifyOAuthProbe ports classifyOAuthProbeResult.
+// codebuddyProbeBody is a minimal streaming request. CodeBuddy refuses
+// non-stream bodies outright (code 11101), so the probe has to ask for a
+// stream; the probe never reads the stream, it only classifies the status.
+const codebuddyProbeBody = `{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"hi"}],"max_tokens":1,"stream":true}`
+
+// codebuddyProbeHeaders mirrors the identity headers the real executor sends
+// (internal/proxy/executor/codebuddy.go codebuddyHeaders). CodeBuddy rejects a
+// request whose X-IDE-* / X-CodeBuddy-Request / X-Domain set is missing as
+// "request illegal", which would be indistinguishable from a dead token if
+// the probe sent a bare Authorization header.
+func codebuddyProbeHeaders(domain string) map[string]string {
+	const cliVersion = "2.133.1"
+	return map[string]string{
+		"Content-Type":        "application/json; charset=utf-8",
+		"Accept":              "text/event-stream",
+		"User-Agent":          "CLI/" + cliVersion + " CodeBuddy/" + cliVersion,
+		"X-Product":           "SaaS",
+		"X-App":               "cli",
+		"X-IDE-Type":          "CLI",
+		"X-IDE-Name":          "CLI",
+		"X-IDE-Version":       cliVersion,
+		"X-Private-Data":      "false",
+		"X-Requested-With":    "XMLHttpRequest",
+		"X-CodeBuddy-Request": "1",
+		"X-Domain":            domain,
+		"X-Agent-Intent":      "craft",
+		"X-Agent-Purpose":     "conversation",
+	}
+}
+
 func classifyOAuthProbe(status int, cfg oauthProbeConfig) oauthProbeAttempt {
 	ok := status >= 200 && status < 300
 	accepted := ok

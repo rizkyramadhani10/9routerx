@@ -19,10 +19,10 @@ import (
 
 // proxyPoolProbeTimeout is the per-attempt budget for a pool liveness probe.
 // Upstream used 5s, which is below the latency of the relay-backed pools
-// (bringyour.com tunnels answer in ~5.1s), so a healthy pool was reported
-// dead and the bound connection failed its test. 12s clears those tunnels
-// while still failing a genuinely dead proxy quickly.
-const proxyPoolProbeTimeout = 12 * time.Second
+// (bringyour.com tunnels answer in 4.4s-11.5s, measured), so a healthy pool
+// was reported dead and the bound connection failed its test. 20s covers the
+// slow tail while still failing a genuinely dead proxy.
+const proxyPoolProbeTimeout = 20 * time.Second
 
 // countProxyPoolBindings counts, per pool, what still points at it. A pool is
 // in use by a connection that pins it, by a provider strategy that pins it, or
