@@ -35,8 +35,12 @@ import (
 const (
 	// connectionProbeTimeout mirrors upstream's AbortSignal.timeout(15000).
 	connectionProbeTimeout = 15 * time.Second
-	// connectionProxyProbeTimeout mirrors the proxy pool test timeout.
-	connectionProxyProbeTimeout = 5 * time.Second
+	// connectionProxyProbeTimeout is the pre-flight proxy budget for a
+	// connection test. Upstream used 5s to mirror the pool test, but
+	// relay-backed tunnels (bringyour.com) answer in ~5.1s, so a working
+	// proxy failed the pre-flight and the connection was marked broken
+	// before the real probe ever ran. 12s matches proxyPoolProbeTimeout.
+	connectionProxyProbeTimeout = 12 * time.Second
 
 	codexCLIVersion          = providers.CodexCLIVersion
 	grokCLIProbeURL          = "https://cli-chat-proxy.grok.com/v1/user"

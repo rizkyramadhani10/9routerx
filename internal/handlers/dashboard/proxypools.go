@@ -17,6 +17,13 @@ import (
 	"9routerx/proxy/internal/providers"
 )
 
+// proxyPoolProbeTimeout is the per-attempt budget for a pool liveness probe.
+// Upstream used 5s, which is below the latency of the relay-backed pools
+// (bringyour.com tunnels answer in ~5.1s), so a healthy pool was reported
+// dead and the bound connection failed its test. 12s clears those tunnels
+// while still failing a genuinely dead proxy quickly.
+const proxyPoolProbeTimeout = 12 * time.Second
+
 // countProxyPoolBindings counts, per pool, what still points at it. A pool is
 // in use by a connection that pins it, by a provider strategy that pins it, or
 // by any provider rotating across the active pools — the last case covers every
@@ -291,7 +298,7 @@ func (h *DashboardHandler) HandleTestProxyPool(w http.ResponseWriter, r *http.Re
 	defer tr.CloseIdleConnections()
 	client := &http.Client{
 		Transport: tr,
-		Timeout:   5 * time.Second,
+		Timeout:   proxyPoolProbeTimeout,
 	}
 
 	// Dual probe: some networks block Google, which would report a working
