@@ -4,6 +4,8 @@ package dashboard
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	json "encoding/json/v2"
 	"fmt"
 	"io"
@@ -86,6 +88,7 @@ const AnthropicValidationModel = "claude-haiku-4-5-20251001"
 // connectionProbeData is the connection blob the probe reads, mirroring the
 // fields upstream's testUtils.js touches.
 type connectionProbeData struct {
+	Provider               string         `json:"provider"`
 	APIKey                 string         `json:"apiKey"`
 	AccessToken            string         `json:"accessToken"`
 	RefreshToken           string         `json:"refreshToken"`
@@ -383,6 +386,12 @@ func parseConnectionProbeData(raw map[string]any) connectionProbeData {
 func (h *DashboardHandler) testSingleConnection(ctx context.Context, conn *models.ProviderConnection, data connectionProbeData, raw map[string]any) probeOutcome {
 	if conn != nil && providers.IsLocalByDesign(conn.Provider) {
 		ctx = proxy.WithAllowLoopback(ctx)
+	}
+	// The probe classifier keys off the provider family (CodeBuddy's 11140 ban
+	// vs 11128 channel rejection are only distinguishable by business code),
+	// and the parsed blob has no provider of its own.
+	if conn != nil && data.Provider == "" {
+		data.Provider = conn.Provider
 	}
 	client, proxyURL := h.probeHTTPClient(data, raw)
 	if proxyURL != "" {
@@ -868,6 +877,7 @@ type oauthProbeAttempt struct {
 // header, so the probe must send it exactly like the request path does
 // (ForwardCodex) — otherwise a healthy connection always probes "invalid".
 func runOAuthProbe(ctx context.Context, cfg oauthProbeConfig, client *http.Client, accessToken string, data connectionProbeData) oauthProbeAttempt {
+	provider := data.Provider
 	target := cfg.url
 	if cfg.buildURL != nil {
 		target = cfg.buildURL(accessToken)
@@ -901,14 +911,28 @@ func runOAuthProbe(ctx context.Context, cfg oauthProbeConfig, client *http.Clien
 		}
 		headers[header] = cfg.authPrefix + accessToken
 	}
+	// CodeBuddy's channel verification wants a full request identity, not just
+	// the X-IDE-* set: the conversation/request ID family plus a trace context
+	// must be present, otherwise the gateway rejects the call with 11128 before
+	// it ever looks at the credential. The official client always sends them.
+	// Verified against a captured CLI request: adding these moves the answer
+	// from 11128 (channel rejection) to the real account verdict.
+	if strings.HasPrefix(provider, "codebuddy") {
+		for k, v := range codebuddyProbeRequestIDs() {
+			headers[k] = v
+		}
+	}
 
 	var body []byte
 	if cfg.body != "" {
 		body = []byte(cfg.body)
 	}
-	status, _, err := connectionProbeDo(ctx, client, cfg.method, target, headers, body)
+	status, respBody, err := connectionProbeDo(ctx, client, cfg.method, target, headers, body)
 	if err != nil {
 		return oauthProbeAttempt{message: err.Error()}
+	}
+	if strings.HasPrefix(provider, "codebuddy") {
+		return classifyCodebuddyProbe(status, respBody, cfg)
 	}
 	return classifyOAuthProbe(status, cfg)
 }
@@ -975,15 +999,66 @@ func probeAccountHeaders(psd map[string]any) map[string]string {
 // codebuddyProbeBody is a minimal streaming request. CodeBuddy refuses
 // non-stream bodies outright (code 11101), so the probe has to ask for a
 // stream; the probe never reads the stream, it only classifies the status.
-const codebuddyProbeBody = `{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"hi"}],"max_tokens":1,"stream":true}`
+const codebuddyProbeBody = `{"model":"claude-sonnet-4-5","messages":[{"role":"system","content":"You are CodeBuddy Code."},{"role":"user","content":"hi"}],"max_tokens":1,"stream":true}`
+
+// codebuddyProbeRequestIDs builds the per-request identity headers the official
+// CLI sends on every chat call. CodeBuddy's channel verification checks that
+// this family is present and internally consistent (message ID == request ID,
+// conversation request ID == root request ID), so the probe has to synthesise
+// a coherent set rather than leaving them out.
+func codebuddyProbeRequestIDs() map[string]string {
+	hex32 := func() string {
+		buf := make([]byte, 16)
+		_, _ = rand.Read(buf)
+		return hex.EncodeToString(buf)
+	}
+	// The official client uses ULID-shaped IDs (01 + timestamp + randomness);
+	// the shape matters only in that it is a 26-char lowercase base32 string.
+	ulid := func() string {
+		const alphabet = "0123456789abcdefghjkmnpqrstvwxyz"
+		buf := make([]byte, 16)
+		_, _ = rand.Read(buf)
+		out := make([]byte, 26)
+		out[0] = '0'
+		out[1] = '1'
+		for i := 2; i < 26; i++ {
+			out[i] = alphabet[int(buf[(i-2)%len(buf)])%len(alphabet)]
+		}
+		return string(out)
+	}
+	requestID := ulid()
+	conversationRequestID := ulid()
+	traceID := hex32()
+	spanID := hex32()[:16]
+	parentSpanID := hex32()[:16]
+	conversationID := fmt.Sprintf("01a202e3-%s-7e09-bdf8-%s", hex32()[:12], hex32()[:12])
+	return map[string]string{
+		"X-Request-ID":              requestID,
+		"X-Conversation-ID":         conversationID,
+		"X-Conversation-Request-ID": conversationRequestID,
+		"X-Conversation-Message-ID": requestID,
+		"X-Root-Request-ID":         conversationRequestID,
+		"X-B3-TraceId":              traceID,
+		"X-B3-SpanId":               spanID,
+		"X-B3-ParentSpanId":         parentSpanID,
+		"X-B3-Sampled":              "1",
+		"b3":                        traceID + "-" + spanID + "-1-" + parentSpanID,
+		"X-Trace-ID":                traceID,
+		"traceparent":               "00-" + traceID + "-" + spanID + "-01",
+	}
+}
 
 // codebuddyProbeHeaders mirrors the identity headers the real executor sends
-// (internal/proxy/executor/codebuddy.go codebuddyHeaders). CodeBuddy rejects a
-// request whose X-IDE-* / X-CodeBuddy-Request / X-Domain set is missing as
-// "request illegal", which would be indistinguishable from a dead token if
-// the probe sent a bare Authorization header.
+// (internal/proxy/executor/codebuddy.go codebuddyHeaders), which in turn mirror
+// a captured request from the official CLI. CodeBuddy's gateway performs a
+// "channel verification" on this set: a request missing the X-IDE-* /
+// X-Agent-* / X-CodeBuddy-Request / X-Domain combination is rejected with
+// 11128 "request illegal" before the account is ever evaluated, which is
+// indistinguishable from a dead token if the probe sends a bare Authorization
+// header. The version must match the current published CLI build, because a
+// stale X-IDE-Version is itself a verification signal.
 func codebuddyProbeHeaders(domain string) map[string]string {
-	const cliVersion = "2.133.1"
+	const cliVersion = "2.185.0"
 	return map[string]string{
 		"Content-Type":        "application/json; charset=utf-8",
 		"Accept":              "text/event-stream",
@@ -997,6 +1072,10 @@ func codebuddyProbeHeaders(domain string) map[string]string {
 		"X-Requested-With":    "XMLHttpRequest",
 		"X-CodeBuddy-Request": "1",
 		"X-Domain":            domain,
+		"X-Agent-Core":        "agent-cli",
+		"X-Agent-Type":        "main",
+		"X-Agent-Runtime":     "other",
+		"X-Feature-Module":    "cli_local",
 		"X-Agent-Intent":      "craft",
 		"X-Agent-Purpose":     "conversation",
 	}
@@ -1029,6 +1108,55 @@ func classifyOAuthProbe(status int, cfg oauthProbeConfig) oauthProbeAttempt {
 		}
 	}
 	return oauthProbeAttempt{valid: true, status: status}
+}
+
+// codebuddyErrorCode pulls the numeric business code out of a CodeBuddy error
+// envelope. The gateway answers HTTP 200 for most failures and puts the real
+// verdict in "code" (11128 request illegal, 11140 account restricted, 14018
+// credits exhausted), so the status line alone cannot classify a probe.
+func codebuddyErrorCode(body []byte) int {
+	if len(body) == 0 {
+		return 0
+	}
+	var env struct {
+		Code *int `json:"code"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil || env.Code == nil {
+		return 0
+	}
+	return *env.Code
+}
+
+// classifyCodebuddyProbe turns a CodeBuddy probe response into a verdict.
+// The distinction matters operationally: 11140 means the credential is alive
+// but the account is banned upstream (rotation is the only fix), while 11128
+// means the request never reached account evaluation because the channel
+// verification failed (a client-side identity problem, not a dead account).
+func classifyCodebuddyProbe(status int, body []byte, cfg oauthProbeConfig) oauthProbeAttempt {
+	base := classifyOAuthProbe(status, cfg)
+	code := codebuddyErrorCode(body)
+	if code == 0 {
+		return base
+	}
+	switch code {
+	case 11140:
+		return oauthProbeAttempt{
+			status:  status,
+			message: "Account restricted by CodeBuddy (11140: unusual activity). Rotate this account — the token is valid but the account is banned upstream.",
+		}
+	case 11128:
+		return oauthProbeAttempt{
+			status:  status,
+			message: "Request blocked by CodeBuddy channel verification (11128). The credential was never evaluated; check the client identity headers.",
+		}
+	case 14018:
+		return oauthProbeAttempt{
+			valid:   true,
+			status:  status,
+			message: "Connected, but CodeBuddy credits are exhausted. Buy add-on packs at https://www.codebuddy.ai/profile/usage.",
+		}
+	}
+	return base
 }
 
 // probeCloudCodeAssist ports probeCloudCodeAssistAccess.

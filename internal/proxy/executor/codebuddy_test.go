@@ -436,13 +436,13 @@ func TestForwardCodebuddyCN_WireHeadersAndBody(t *testing.T) {
 	}
 
 	// Verify headers
-	if capturedReq.Header.Get("User-Agent") != "CLI/2.108.1 CodeBuddy/2.108.1" {
+	if capturedReq.Header.Get("User-Agent") != "CLI/"+codebuddyCLIVersion+" CodeBuddy/"+codebuddyCLIVersion {
 		t.Errorf("User-Agent = %q", capturedReq.Header.Get("User-Agent"))
 	}
 	if capturedReq.Header.Get("X-App") != "cli" {
 		t.Errorf("X-App = %q", capturedReq.Header.Get("X-App"))
 	}
-	if capturedReq.Header.Get("X-IDE-Type") != "CLI" || capturedReq.Header.Get("X-IDE-Name") != "CLI" || capturedReq.Header.Get("X-IDE-Version") != "2.108.1" {
+	if capturedReq.Header.Get("X-IDE-Type") != "CLI" || capturedReq.Header.Get("X-IDE-Name") != "CLI" || capturedReq.Header.Get("X-IDE-Version") != codebuddyCLIVersion {
 		t.Errorf("X-IDE-* mismatch")
 	}
 	if capturedReq.Header.Get("X-Private-Data") != "false" {

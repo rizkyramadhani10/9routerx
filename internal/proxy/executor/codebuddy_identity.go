@@ -23,7 +23,7 @@ import (
 
 // codebuddyCLIVersion is the official CLI build this identity mimics.
 // Source: @tencent-ai/codebuddy-code product.json (CLI 2.133.1).
-const codebuddyCLIVersion = "2.133.1"
+const codebuddyCLIVersion = "2.185.0"
 
 type codebuddyBuildInfo struct {
 	ReleaseDate int64

@@ -289,14 +289,11 @@ func codebuddyHeaders(req *Request, cfg *providers.ProviderConfig, body []byte) 
 	reqID := strings.ReplaceAll(uuid.NewString(), "-", "")
 	convReqID := strings.ReplaceAll(uuid.NewString(), "-", "")
 
-	// The CN lane tracks the current Tencent CLI build (anti-ban: an outdated
-	// UA reads as a silent/bot client); the intl lane keeps its own identity,
-	// which is set where the provider is configured. Mirrors upstream registry
-	// #3257 (codebuddy-cn.js: CLI/2.133.1 + X-IDE-Version).
-	cliVersion := "2.108.1"
-	if req != nil && req.Provider == "codebuddy-cn" {
-		cliVersion = codebuddyCLIVersion
-	}
+	// Both lanes track the current Tencent CLI build. The CN lane previously
+	// pinned a newer value than intl, but the official client now reports one
+	// version everywhere (2.185.0), and a mismatched X-IDE-Version is part of
+	// what the gateway's channel verification checks.
+	cliVersion := codebuddyCLIVersion
 
 	sessionKey := req.SessionID
 	if sessionKey == "" && req.ConnData != nil {
@@ -327,6 +324,13 @@ func codebuddyHeaders(req *Request, cfg *providers.ProviderConfig, body []byte) 
 		domain = "www.codebuddy.cn"
 	}
 
+	// Channel verification also requires a coherent trace context: the official
+	// client emits B3 (both the multi-header form and the single "b3" header)
+	// plus W3C traceparent on every model call. Omitting it was the difference
+	// between 11128 "request illegal" and reaching the real account verdict.
+	traceID := strings.ReplaceAll(uuid.NewString(), "-", "")
+	spanID := traceID[:16]
+	parentSpanID := traceID[16:]
 	h := map[string]string{
 		"Content-Type":                "application/json; charset=utf-8",
 		"User-Agent":                  "CLI/" + cliVersion + " CodeBuddy/" + cliVersion,
@@ -339,23 +343,42 @@ func codebuddyHeaders(req *Request, cfg *providers.ProviderConfig, body []byte) 
 		"X-Requested-With":            "XMLHttpRequest",
 		"X-CodeBuddy-Request":         "1",
 		"X-Domain":                    domain,
+		"X-Agent-Core":                "agent-cli",
+		"X-Agent-Type":                "main",
+		"X-Agent-Runtime":             "other",
+		"X-Feature-Module":            "cli_local",
 		"X-Stainless-Runtime":         "node",
 		"X-Stainless-Runtime-Version": "v24.11.1",
 		"X-Stainless-Lang":            "js",
 		"X-Stainless-Arch":            "x64",
 		"X-Stainless-Os":              "Windows",
-		"X-Stainless-Package-Version": "6.25.0",
+		"X-Stainless-Package-Version": "7.39.0",
 		"X-Stainless-Helper-Method":   "stream",
 		"X-Stainless-Retry-Count":     "0",
 		"X-Request-ID":                reqID,
 		"X-Conversation-ID":           convID,
 		"X-Conversation-Request-ID":   convReqID,
 		"X-Conversation-Message-ID":   reqID,
+		"X-Root-Request-ID":           convReqID,
 		"X-Agent-Intent":              "craft",
 		"X-Agent-Purpose":             "conversation",
+		"X-B3-TraceId":                traceID,
+		"X-B3-SpanId":                 spanID,
+		"X-B3-ParentSpanId":           parentSpanID,
+		"X-B3-Sampled":                "1",
+		"b3":                          traceID + "-" + spanID + "-1-" + parentSpanID,
+		"X-Trace-ID":                  traceID,
+		"traceparent":                 "00-" + traceID + "-" + spanID + "-01",
+	}
+	// Channel verification (11128 "request illegal") is satisfied by the full
+	// official header set above. The Authorization bearer must be present for
+	// every credential kind, not just ck_ keys: an OAuth access token from
+	// /console/login is the normal path, and omitting it made the gateway
+	// answer 401/11128 instead of routing the call.
+	if req != nil && req.APIKey != "" {
+		h["Authorization"] = "Bearer " + req.APIKey
 	}
 	if req != nil && strings.HasPrefix(req.APIKey, "ck_") {
-		h["Authorization"] = "Bearer " + req.APIKey
 		h["X-API-Key"] = req.APIKey
 		delete(h, "X-Domain")
 		h["X-User-Id"] = "anonymous_" + last8(req.APIKey)

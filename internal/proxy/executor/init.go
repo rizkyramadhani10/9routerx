@@ -46,7 +46,7 @@ func RegisterAll() {
 	Register("alicode-intl", func() Executor { return ForwardOpenAI })
 	Register("byteplus", func() Executor { return ForwardOpenAI })
 	Register("codebuddy-cn", func() Executor { return ForwardCodebuddyCNWithTelemetry })
-	Register("codebuddy-intl", func() Executor { return ForwardCodebuddyCN })
+	Register("codebuddy-intl", func() Executor { return ForwardCodebuddyCNWithTelemetry })
 	Register("gitlab", func() Executor { return ForwardOpenAI })
 	Register("glm-cn", func() Executor { return ForwardZai })
 	Register("glm", func() Executor { return ForwardZai })

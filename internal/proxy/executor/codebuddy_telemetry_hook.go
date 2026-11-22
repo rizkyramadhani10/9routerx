@@ -13,17 +13,23 @@ import (
 	"9routerx/proxy/internal/proxy"
 )
 
-// ForwardCodebuddyCNWithTelemetry is the codebuddy-cn executor entry that wraps
-// the chat call with Tencent anti-ban telemetry. codebuddy-cn and codebuddy-intl
-// share ForwardCodebuddyCN; only the CN provider gets the Tencent telemetry (the
-// intl lane is WorkBuddy, not Tencent, and needs no anti-ban replication).
+// ForwardCodebuddyCNWithTelemetry is the CodeBuddy executor entry that wraps the
+// chat call with Tencent anti-ban telemetry.
+//
+// Both lanes get the telemetry. The previous split ("intl is WorkBuddy, not
+// Tencent") is wrong for the accounts this router actually holds: a
+// www.codebuddy.ai credential is a Keycloak token from realm `copilot` issued by
+// copilot.tencent.com, and /v2/report accepts it (verified: code 0). Sending no
+// telemetry on the intl lane is precisely the "silent client" signal Tencent's
+// ban detector looks for — two intl accounts were restricted with 11140 while
+// the equivalent CN lane kept working.
 //
 // The telemetry is fire-and-forget and fail-open: it runs in detached
 // goroutines with a hard 5s timeout per send, never adds latency to the chat
 // request, and never changes its outcome. This is the direct Go port of
 // upstream `CodeBuddyExecutor.execute()` in PR decolua/9router #3257.
 func ForwardCodebuddyCNWithTelemetry(w http.ResponseWriter, req *Request) error {
-	if req == nil || req.Provider != "codebuddy-cn" {
+	if req == nil || (req.Provider != "codebuddy-cn" && req.Provider != "codebuddy-intl") {
 		return ForwardCodebuddyCN(w, req)
 	}
 

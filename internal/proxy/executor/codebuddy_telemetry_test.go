@@ -25,7 +25,7 @@ func codebuddyLifecycleCopy() map[string]bool {
 	return cp
 }
 
-// TestCodebuddyTelemetryOnlyForCN asserts the telemetry wrapper only fires for
+// TestCodebuddyTelemetryForBothLanes asserts the telemetry wrapper only fires for
 // the codebuddy-cn provider — the intl lane (WorkBuddy) must pass straight
 // through with no telemetry side effects.
 func TestCodebuddyTelemetryOnlyForCN(t *testing.T) {
@@ -91,7 +91,9 @@ func TestCodebuddyTelemetryOnlyForCN(t *testing.T) {
 		t.Fatalf("first report path = %q, want /v2/report", firstPath)
 	}
 
-	// intl passes through with nothing.
+	// intl is also a Tencent-realm credential (realm `copilot` on
+	// www.codebuddy.ai), so it must emit the same telemetry — a silent intl
+	// client is exactly what the ban detector flags.
 	mu.Lock()
 	before := len(reports)
 	mu.Unlock()
@@ -111,8 +113,8 @@ func TestCodebuddyTelemetryOnlyForCN(t *testing.T) {
 	mu.Lock()
 	after := len(reports)
 	mu.Unlock()
-	if after != before {
-		t.Fatalf("codebuddy-intl emitted telemetry unexpectedly: %d → %d reports", before, after)
+	if after == before {
+		t.Fatalf("codebuddy-intl must emit telemetry like the CN lane: %d → %d reports", before, after)
 	}
 }
 
@@ -142,15 +144,17 @@ func TestCodebuddyTelemetryFailsOpenWithoutToken(t *testing.T) {
 	}
 }
 
-// TestCodebuddyHeadersCNVersion asserts the CN lane sends the current CLI build
-// and the intl lane keeps cur.
+// TestCodebuddyHeadersCNVersion asserts both lanes report the current CLI
+// build. They diverged historically (the intl lane pinned 2.108.1), but the
+// gateway's channel verification compares the reported version against the
+// published client, so a lane-specific value is a detection signal.
 func TestCodebuddyHeadersCNVersion(t *testing.T) {
 	h := codebuddyHeaders(&Request{Provider: "codebuddy-cn"}, nil, []byte(`{"messages":[{"role":"user","content":"hi"}]}`))
 	if !strings.Contains(h["User-Agent"], codebuddyCLIVersion) {
 		t.Errorf("CN User-Agent = %q, want %s", h["User-Agent"], codebuddyCLIVersion)
 	}
 	hi := codebuddyHeaders(&Request{Provider: "codebuddy-intl"}, nil, []byte(`{"messages":[{"role":"user","content":"hi"}]}`))
-	if strings.Contains(hi["User-Agent"], codebuddyCLIVersion) {
-		t.Errorf("intl User-Agent = %q, must NOT carry CN CLI %s", hi["User-Agent"], codebuddyCLIVersion)
+	if !strings.Contains(hi["User-Agent"], codebuddyCLIVersion) {
+		t.Errorf("intl User-Agent = %q, want %s", hi["User-Agent"], codebuddyCLIVersion)
 	}
 }
