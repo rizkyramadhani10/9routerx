@@ -112,6 +112,19 @@ var ErrorRules = []ErrorRule{
 	{Provider: "deepseek-web", Text: "refused this account", CooldownMs: cooldownBannedAccount},
 	{Provider: "deepseek-web", Text: "refused this address", CooldownMs: cooldownAddressRefused},
 	{Text: "no credentials", CooldownMs: cooldownLong},
+	// A distributor that has no channel for a model is a routing fact about the
+	// upstream's own capacity, not a verdict on this credential. hnsec answers
+	// `503 No available channel for model ... under group auto (distributor)`
+	// for a specific model while the account keeps serving others, and the
+	// generic 503 rule parks the account on an exponential backoff (2s → 5min)
+	// for something the account did not do. A short fixed cooldown rotates to
+	// the next account or provider immediately, which is the whole point: the
+	// request should not wait out a timer for a channel the upstream may have
+	// restored a second later.
+	{Text: "no available channel", CooldownMs: cooldownShort},
+	{Text: "no available channels", CooldownMs: cooldownShort},
+	{Text: "no channel available", CooldownMs: cooldownShort},
+	{Text: "no available distributor", CooldownMs: cooldownShort},
 	{Text: "request not allowed", CooldownMs: cooldownShort},
 	{Text: "improperly formed request", CooldownMs: cooldownLong},
 	{Text: "rate limit", Backoff: true},

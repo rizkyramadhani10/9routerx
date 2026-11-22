@@ -831,6 +831,14 @@ func runOAuthProbe(ctx context.Context, cfg oauthProbeConfig, client *http.Clien
 	if accountID, _ := data.ProviderSpecificData["chatgptAccountId"].(string); accountID != "" {
 		headers["chatgpt-account-id"] = accountID
 	}
+	// The account's own customHeaders belong on the probe exactly as they
+	// belong on the request path, or Test reports a connection broken that a
+	// real call would serve. Constellation is the concrete case: its gateway
+	// demands X-Gate-Api-Key, the operator stores it per account, and without
+	// this merge the probe answers 401 while chat works.
+	for name, value := range probeAccountHeaders(data.ProviderSpecificData) {
+		headers[name] = value
+	}
 	if !cfg.noAuth {
 		header := cfg.authHeader
 		if header == "" {
@@ -848,6 +856,65 @@ func runOAuthProbe(ctx context.Context, cfg oauthProbeConfig, client *http.Clien
 		return oauthProbeAttempt{message: err.Error()}
 	}
 	return classifyOAuthProbe(status, cfg)
+}
+
+// probeAccountHeaders extracts a connection's per-account custom headers from
+// its providerSpecificData. It mirrors the request path's reader
+// (chat.applyAccountHeaders) including the screening, so a header the chat lane
+// would refuse cannot reach the probe either.
+//
+// Kept local because the dashboard package must not import the chat handler;
+// the two share the stored shape, not the code.
+func probeAccountHeaders(psd map[string]any) map[string]string {
+	if psd == nil {
+		return nil
+	}
+	raw, ok := psd["customHeaders"]
+	if !ok {
+		return nil
+	}
+	out := map[string]string{}
+	add := func(name, value string) {
+		name = strings.TrimSpace(name)
+		if name == "" || strings.TrimSpace(value) == "" {
+			return
+		}
+		for _, r := range name {
+			switch {
+			case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			case r == '!' || r == '#' || r == '$' || r == '%' || r == '&' || r == '\'' ||
+				r == '*' || r == '+' || r == '-' || r == '.' || r == '^' || r == '_' ||
+				r == '`' || r == '|' || r == '~':
+			default:
+				return
+			}
+		}
+		for i := 0; i < len(value); i++ {
+			b := value[i]
+			if b == 0x00 || b == 0x7f || b == 0x0d || b == 0x0a || (b < 0x20 && b != 0x09) {
+				return
+			}
+		}
+		out[name] = value
+	}
+	switch src := raw.(type) {
+	case map[string]string:
+		for k, v := range src {
+			add(k, v)
+		}
+	case map[string]any:
+		for k, v := range src {
+			if s, isString := v.(string); isString {
+				add(k, s)
+			}
+		}
+	default:
+		return nil
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // classifyOAuthProbe ports classifyOAuthProbeResult.

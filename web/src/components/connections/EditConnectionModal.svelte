@@ -25,6 +25,7 @@
     priority?: number
     apiKey?: string
     testStatus?: string
+    providerSpecificData?: { customHeaders?: Record<string, string>; [key: string]: unknown }
   }
 
   type TestStatus = 'ok' | 'error' | null
@@ -95,6 +96,82 @@
   let keyCheck = $state<CredentialCheck>(null)
   let keyError = $state<string | null>(null)
   let isCheckingKey = $state(false)
+
+  // Per-account outbound headers. A provider-level override (the "Custom
+  // headers" dialog on the provider card) applies to every account of that
+  // provider, which cannot express the case this exists for: a gateway like
+  // Constellation wants one X-Gate-Api-Key paired with each upstream
+  // credential, so two accounts of the same provider must carry different
+  // gateway keys. These rows are stored at
+  // providerSpecificData.customHeaders and are layered over the provider-level
+  // set for this account's requests only.
+  interface HeaderRow {
+    key: string
+    value: string
+  }
+  const MAX_ACCOUNT_HEADERS = 20
+  let headerRows = $state<HeaderRow[]>(seedHeaderRows(connection.providerSpecificData))
+  let seededHeaders = $state(JSON.stringify(headersPayload(headerRows)))
+
+  function seedHeaderRows(psd: unknown): HeaderRow[] {
+    const map =
+      psd && typeof psd === 'object' && 'customHeaders' in psd
+        ? (psd as { customHeaders?: unknown }).customHeaders
+        : undefined
+    if (!map || typeof map !== 'object') return []
+    const rows = Object.entries(map as Record<string, unknown>)
+      .filter(([, v]) => typeof v === 'string' && v.trim() !== '')
+      .map(([key, value]) => ({ key, value: String(value) }))
+    return rows
+  }
+
+  // A blank name is a row still being typed; a blank value is an unfinished
+  // entry. The server drops both, so sending them would show a header in the
+  // UI that never reaches a request.
+  function headersPayload(rows: HeaderRow[]): Record<string, string> {
+    const out: Record<string, string> = {}
+    for (const row of rows) {
+      const key = row.key.trim()
+      const value = row.value.trim()
+      if (!key || !value) continue
+      out[key] = value
+    }
+    return out
+  }
+
+  let headersDirty = $derived(JSON.stringify(headersPayload(headerRows)) !== seededHeaders)
+  let headersTooMany = $derived(Object.keys(headersPayload(headerRows)).length > MAX_ACCOUNT_HEADERS)
+
+  // Mirrors the server's screening so the operator sees the problem in the
+  // field instead of in a silent drop: RFC 7230 token names, and no byte that
+  // would break framing in a value.
+  const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
+  function headerRowError(row: HeaderRow): string {
+    const key = row.key.trim()
+    if (!key) return ''
+    if (!HEADER_NAME_RE.test(key)) return 'Not a valid header name.'
+    if (hasLineBreak(row.value)) return 'Value cannot contain line breaks.'
+    return ''
+  }
+
+  // Built from char codes so no escape sequence is involved: a value must not
+  // carry NUL, LF or CR, which would split the outbound request.
+  function hasLineBreak(v: string): boolean {
+    for (let i = 0; i < v.length; i++) {
+      const c = v.charCodeAt(i)
+      if (c === 0 || c === 10 || c === 13) return true
+    }
+    return false
+  }
+  let anyHeaderError = $derived(headerRows.some((r) => headerRowError(r) !== ''))
+
+  function addHeaderRow() {
+    headerRows = [...headerRows, { key: '', value: '' }]
+  }
+
+  function removeHeaderRow(index: number) {
+    headerRows = headerRows.filter((_, i) => i !== index)
+  }
 
   const isOAuth = $derived(connection.authType === 'oauth')
 
@@ -167,6 +244,12 @@
         // Only a provider that actually answered may mark the row active
         // again; an unsupported probe proves nothing about the new key.
         if (check === 'valid') payload.testStatus = 'active'
+      }
+      // Per-account headers are sent only when the operator changed them: the
+      // update handler merges providerSpecificData, so an untouched set must
+      // not be rewritten on every rename.
+      if (headersDirty) {
+        payload.providerSpecificData = { customHeaders: headersPayload(headerRows) }
       }
       await onSave(payload)
     } catch (err) {
@@ -261,6 +344,78 @@
           class="w-full px-2.5 py-1.5 text-xs border border-border rounded-md bg-background text-text-main focus:outline-none focus:border-primary"
         />
       </div>
+
+      <details class="rounded-md border border-border-subtle bg-surface-2/50 px-3 py-2">
+        <summary class="cursor-pointer text-xs font-medium text-text-muted">
+          Custom headers for this account
+          {#if Object.keys(headersPayload(headerRows)).length > 0}
+            <span class="ml-1 text-text-subtle">({Object.keys(headersPayload(headerRows)).length})</span>
+          {/if}
+        </summary>
+        <p class="mt-2 text-[11px] text-text-subtle">
+          Sent on every request this account serves, after the provider-level headers. Use it when a
+          gateway needs a second credential beside the key — for example an
+          <span class="font-mono">X-Gate-Api-Key</span> paired with this account's own upstream key.
+        </p>
+        <div class="mt-2 space-y-2">
+          {#each headerRows as row, index (index)}
+            <div class="flex flex-col gap-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  placeholder="Header name"
+                  aria-label={`Account header name ${index + 1}`}
+                  value={row.key}
+                  oninput={(e) => {
+                    const value = (e.target as HTMLInputElement).value
+                    headerRows = headerRows.map((r, i) => (i === index ? { ...r, key: value } : r))
+                  }}
+                  class="min-w-0 flex-1 px-2.5 py-1.5 font-mono text-xs border border-border rounded-md bg-background text-text-main focus:outline-none focus:border-primary"
+                />
+                <input
+                  type="text"
+                  placeholder="Value"
+                  aria-label={`Account header value ${index + 1}`}
+                  value={row.value}
+                  oninput={(e) => {
+                    const value = (e.target as HTMLInputElement).value
+                    headerRows = headerRows.map((r, i) => (i === index ? { ...r, value } : r))
+                  }}
+                  class="min-w-0 flex-[2] px-2.5 py-1.5 font-mono text-xs border border-border rounded-md bg-background text-text-main focus:outline-none focus:border-primary"
+                />
+                <button
+                  type="button"
+                  onclick={() => removeHeaderRow(index)}
+                  aria-label={`Remove account header ${index + 1}`}
+                  class="shrink-0 p-1.5 rounded text-text-muted hover:text-text-main cursor-pointer"
+                >
+                  <span class="material-symbols-outlined text-base">delete</span>
+                </button>
+              </div>
+              {#if headerRowError(row)}
+                <p class="text-[11px] text-red-500">{headerRowError(row)}</p>
+              {/if}
+            </div>
+          {/each}
+        </div>
+        <div class="mt-2 flex items-center justify-between">
+          <button
+            type="button"
+            onclick={addHeaderRow}
+            disabled={headerRows.length >= MAX_ACCOUNT_HEADERS}
+            class="inline-flex items-center gap-1 px-2 py-1 text-xs text-text-muted hover:text-text-main disabled:opacity-50 cursor-pointer"
+          >
+            <span class="material-symbols-outlined text-sm">add</span>
+            Add header
+          </button>
+          <span class="text-[11px] text-text-subtle">
+            {Object.keys(headersPayload(headerRows)).length} / {MAX_ACCOUNT_HEADERS}
+          </span>
+        </div>
+        {#if headersTooMany}
+          <p class="mt-1 text-[11px] text-red-500">At most {MAX_ACCOUNT_HEADERS} headers.</p>
+        {/if}
+      </details>
 
       {#if testStatus}
         <div class="text-xs {testStatus === 'ok' ? 'text-green-500' : 'text-red-500'}">

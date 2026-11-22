@@ -20,8 +20,11 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
+	"strings"
 
+	"9routerx/proxy/internal/config"
 	"9routerx/proxy/internal/log"
 	"9routerx/proxy/internal/models"
 	"9routerx/proxy/internal/vault"
@@ -324,14 +327,42 @@ func (r *Repo) sealConnectionData(id, data string) (string, error) {
 // once the right key is back.
 func (r *Repo) openConnectionData(id, data string, sealed [6]string) string {
 	v := r.Vault()
-	if v == nil {
-		return data
-	}
 	fields, ok := decodeObject(data)
 	if !ok {
 		return data
 	}
-	opened := false
+	// The Node build this port replaces sealed credentials inline, as
+	// `enc:v1:<iv>:<tag>:<ct>`, under a key derived from the machine id rather
+	// than under ROUTER_MASTER_KEY. Those rows are the reason a provider whose
+	// key is visibly present in the dashboard still answers 401: nothing on
+	// this side opened the envelope, so the ciphertext was sent as the bearer.
+	//
+	// Opening happens before the Go-vault merge and regardless of whether the
+	// Go vault is enabled, because the two schemes are independent: an install
+	// that upgraded in place has ROUTER_MASTER_KEY unset and still needs these
+	// rows to work. A value this cannot open stays as it was, and the caller's
+	// request path reports the 401 it would have reported anyway.
+	legacyOpened := false
+	if legacyKey, kerr := vault.LegacyKey(os.Getenv(vault.MasterKeyEnv), r.legacyDataDir()); kerr == nil {
+		if opened, failed := vault.OpenLegacyInPayload(legacyKey, fields); len(opened) > 0 || len(failed) > 0 {
+			if len(failed) > 0 {
+				log.Warn("vault", "legacy sealed credentials could not be opened; re-authenticate these",
+					"conn", id, "fields", strings.Join(failed, ","))
+			}
+			legacyOpened = len(opened) > 0
+		}
+	}
+	if v == nil {
+		if !legacyOpened {
+			return data
+		}
+		merged, err := json.Marshal(fields)
+		if err != nil {
+			return data
+		}
+		return string(merged)
+	}
+	opened := legacyOpened
 	for i, slot := range SealedSlots {
 		wrapped, ciphertext := sealed[i*2], sealed[i*2+1]
 		if wrapped == "" || ciphertext == "" {
@@ -430,15 +461,29 @@ func decodeObject(raw string) (map[string]any, bool) {
 
 // hydrate re-injects sealed credentials into a connection's data payload.
 //
-// It costs one extra SELECT per row and only when the vault is enabled; a
-// plaintext install reads exactly as before. The sealed columns may be absent
-// on a database built by an older fixture, which is why a failed query
-// degrades to "no sealed credentials" instead of failing the read.
+// Two independent sealing schemes are in play and BOTH must be undone here,
+// which is why the guard is not simply sealingEnabled(): the Go vault writes to
+// dedicated columns under ROUTER_MASTER_KEY, while the Node build this port
+// replaces wrote an inline `enc:v1:` envelope keyed from the machine id. An
+// operator who upgraded in place has ROUTER_MASTER_KEY unset and 39-odd rows
+// still in the Node format — those are exactly the connections whose upstream
+// answered 401 with a token that looked present in the dashboard. Returning
+// early on !sealingEnabled() is what hid them.
+//
+// The legacy path is skipped unless the payload actually carries an envelope,
+// so a plaintext install still pays one byte-prefix check and nothing else.
 func (r *Repo) hydrate(conn *models.ProviderConnection) {
-	if conn == nil || !r.sealingEnabled() {
+	if conn == nil {
 		return
 	}
-	conn.Data = r.openConnectionData(conn.ID, conn.Data, r.sealedPairFor(conn.ID))
+	if !r.sealingEnabled() && !strings.Contains(conn.Data, vault.LegacyPrefix) {
+		return
+	}
+	var sealed [6]string
+	if r.sealingEnabled() {
+		sealed = r.sealedPairFor(conn.ID)
+	}
+	conn.Data = r.openConnectionData(conn.ID, conn.Data, sealed)
 }
 
 // sealedPairFor reads all three sealed column pairs for one row.
@@ -456,4 +501,12 @@ func (r *Repo) sealedPairFor(id string) (sealed [6]string) {
 // install gets data back unchanged and issues no statement at all.
 func (r *Repo) sealOnWrite(id, data string) (string, error) {
 	return r.sealConnectionData(id, data)
+}
+
+// legacyDataDir is where the Node build kept the machine id its credential
+// vault was keyed from. Resolved through the same config helper the rest of the
+// binary uses, so DATA_DIR set for the server also points the legacy vault at
+// the right file.
+func (r *Repo) legacyDataDir() string {
+	return config.ResolveDataDir()
 }

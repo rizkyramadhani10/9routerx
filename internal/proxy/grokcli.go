@@ -41,10 +41,20 @@ func streamHeaders(headers map[string]string, isStream bool) {
 // ForwardGrokCLI forwards to grok-cli using OpenAI Responses API format.
 // Body transformation (Chat→Responses API) is done by the caller.
 func ForwardGrokCLI(ctx context.Context, client *http.Client, cfg *providers.ProviderConfig, apiKey string, body []byte, isStream bool) (*http.Response, error) {
+	// x-xai-token-auth is not decoration: cli-chat-proxy.grok.com answers
+	// "auth_kind=bearer, x_xai_token_auth=none, upstream=Unauthenticated,
+	// reason=no auth context" for a perfectly valid OAuth token when this
+	// header is missing — the proxy will not look at the bearer at all until
+	// it is told which auth context to resolve it in. The probe, the live
+	// catalog and the usage reader all sent it; this inference path was the
+	// one that did not, so every grok-cli chat turn 401'd while the
+	// dashboard's Test button reported the same account healthy.
 	headers := map[string]string{
 		"User-Agent":               providers.GrokCLIUserAgent,
+		"x-xai-token-auth":         "xai-grok-cli",
 		"x-grok-client-identifier": providers.GrokCLIClientIdentifier,
 		"x-grok-client-version":    providers.GrokCLIVersion,
+		"x-grok-client-mode":       "headless",
 	}
 	setAuth(headers, cfg, apiKey)
 	streamHeaders(headers, isStream)

@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
-	"strconv"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -781,7 +781,7 @@ func (h *ChatHandler) getProviderConfig(provider string, connData *ConnectionDat
 		}
 	}
 
-	return h.applyProviderOverrides(provider, h.withClineIdentity(provider, baseCfg)), nil
+	return h.applyProviderOverridesFor(provider, connData, h.withClineIdentity(provider, baseCfg)), nil
 }
 
 // resolveEdgeRelay returns the edge relay an assigned pool puts in front of a
@@ -1056,18 +1056,144 @@ func isDigits(s string) bool {
 // its own values, which is the order upstream uses
 // (open-sse/executors/base.js:132). Without the second copy such an executor
 // silently replaces an override the dashboard accepted.
+//
+// Account-level headers (connData.providerSpecificData.customHeaders) are
+// merged LAST, over the provider-level ones. That order is the point of the
+// feature: a gateway like Constellation wants one X-Gate-Api-Key per upstream
+// credential, so two accounts of the same provider carry different gateway
+// keys. Provider-level stays the default, and an account that names a header
+// wins for its own requests only — it never leaks into the sibling accounts.
 func (h *ChatHandler) applyProviderOverrides(provider string, cfg *providers.ProviderConfig) *providers.ProviderConfig {
+	return h.applyProviderOverridesFor(provider, nil, cfg)
+}
+
+// applyProviderOverridesFor is applyProviderOverrides with the connection's
+// payload in hand, so per-account headers can be layered on top.
+func (h *ChatHandler) applyProviderOverridesFor(provider string, connData *ConnectionData, cfg *providers.ProviderConfig) *providers.ProviderConfig {
 	if cfg == nil || h.Repo == nil {
-		return cfg
+		return h.applyAccountHeaders(connData, cfg)
 	}
 	stored, err := h.Repo.GetProviderOverride(ProviderOverrideKey(provider))
 	if err != nil || stored == nil || len(stored.Headers) == 0 {
-		return cfg
+		return h.applyAccountHeaders(connData, cfg)
 	}
 	merged := *cfg
 	merged.StaticHeaders = providers.MergeHeaderOverrides(cfg.StaticHeaders, stored.Headers)
 	merged.HeaderOverrides = stored.Headers
+	return h.applyAccountHeaders(connData, &merged)
+}
+
+// applyAccountHeaders layers one account's customHeaders over the config.
+//
+// The payload lives at providerSpecificData.customHeaders as a flat string map,
+// which is what the dashboard's account editor writes. A value is only applied
+// when both name and value are non-empty: a blank row in the editor is an
+// unfinished entry, not an instruction to send an empty header, and sending
+// `X-Gate-Api-Key: ` is worse than sending nothing because the upstream then
+// reports a malformed key instead of a missing one.
+//
+// Header names are canonicalized so `x-gate-api-key` in the editor overrides a
+// `X-Gate-Api-Key` the registry already set, rather than leaving both on the
+// wire and letting map order decide.
+func (h *ChatHandler) applyAccountHeaders(connData *ConnectionData, cfg *providers.ProviderConfig) *providers.ProviderConfig {
+	if cfg == nil || connData == nil || connData.ProviderSpecificData == nil {
+		return cfg
+	}
+	raw, ok := connData.ProviderSpecificData["customHeaders"]
+	if !ok {
+		return cfg
+	}
+	headers := headerMapFromAny(raw)
+	if len(headers) == 0 {
+		return cfg
+	}
+	merged := *cfg
+	merged.StaticHeaders = providers.ApplyHeaderOverrides(cfg.StaticHeaders, headers)
+	// The per-account set is the last word for a forwarder that rebuilds its
+	// own map, so it replaces the provider-level HeaderOverrides rather than
+	// stacking under it: two maps of the same name would leave the winner to
+	// iteration order.
+	account := make(map[string]string, len(cfg.HeaderOverrides)+len(headers))
+	for k, v := range cfg.HeaderOverrides {
+		account[k] = v
+	}
+	for k, v := range headers {
+		account[k] = v
+	}
+	merged.HeaderOverrides = account
 	return &merged
+}
+
+// headerMapFromAny accepts the shapes a customHeaders field arrives in: the
+// map[string]any an untyped JSON decode produces, and the map[string]string a
+// typed caller may have built. Entries with a blank name or value are dropped.
+//
+// Values are screened here rather than trusted from the dashboard: this path
+// skips NormalizeProviderOverrides (it is per-account, stored inside the
+// connection payload), so without a check an operator-supplied value could
+// carry CR/LF and split the outbound request. Names are screened against the
+// RFC 7230 token alphabet for the same reason — a colon in a name is read as a
+// name/value boundary by net/http.
+func headerMapFromAny(raw any) map[string]string {
+	out := map[string]string{}
+	put := func(k string, v any) {
+		name := strings.TrimSpace(k)
+		val, isString := v.(string)
+		if name == "" || !isString || strings.TrimSpace(val) == "" {
+			return
+		}
+		if !validHeaderName(name) || !validHeaderValue(val) {
+			return
+		}
+		out[name] = val
+	}
+	switch src := raw.(type) {
+	case map[string]string:
+		for k, v := range src {
+			put(k, v)
+		}
+	case map[string]any:
+		for k, v := range src {
+			put(k, v)
+		}
+	default:
+		return nil
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// validHeaderName reports whether name is an RFC 7230 token.
+func validHeaderName(name string) bool {
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '!' || r == '#' || r == '$' || r == '%' || r == '&' || r == '\'' ||
+			r == '*' || r == '+' || r == '-' || r == '.' || r == '^' || r == '_' ||
+			r == '`' || r == '|' || r == '~':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// validHeaderValue rejects the bytes that would break framing or let a value
+// inject a header: CR, LF, NUL and DEL, plus the remaining C0 controls except
+// the HTAB the grammar allows.
+func validHeaderValue(val string) bool {
+	for i := 0; i < len(val); i++ {
+		b := val[i]
+		if b == 0x00 || b == 0x7f || b == 0x0d || b == 0x0a {
+			return false
+		}
+		if b < 0x20 && b != 0x09 {
+			return false
+		}
+	}
+	return true
 }
 
 // ProviderOverrideKey resolves the settings key one provider's overrides are

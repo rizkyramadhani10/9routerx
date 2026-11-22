@@ -1545,14 +1545,25 @@ func (h *DashboardHandler) writeConnectionModels(w http.ResponseWriter, r *http.
 	} else {
 		headers["Authorization"] = "Bearer " + connData.APIKey
 	}
+	// The operator's per-provider Custom Headers belong on this probe too.
+	// Constellation is the case that made it visible: its gateway refuses
+	// /models with "Missing gateway API key ... via X-Gate-Api-Key" while the
+	// operator had already configured that header — the dashboard's own
+	// discovery path built a fresh header map and never applied the override,
+	// so Import reported a dead endpoint for a provider that worked.
+	if stored, oerr := h.Repo.GetProviderOverride(providers.ResolveAlias(conn.Provider)); oerr == nil && stored != nil {
+		for name, value := range stored.Headers {
+			headers[name] = value
+		}
+	}
 	status, body, err := validateProbeDo(r.Context(), http.MethodGet, baseURL+"/models", headers, nil)
 	if err != nil {
-		statusCode, _, errMsg := ClassifyUpstreamNetworkError(err)
-		handlerutil.WriteJSONError(w, statusCode, "failed to fetch models: "+errMsg)
+		_, _, errMsg := ClassifyUpstreamNetworkError(err)
+		h.writeStaticModelFallback(w, conn, "failed to fetch models: "+errMsg)
 		return
 	}
 	if status != http.StatusOK {
-		handlerutil.WriteJSONError(w, status, "failed to fetch models: "+http.StatusText(status))
+		h.writeStaticModelFallback(w, conn, fmt.Sprintf("failed to fetch models: %s", http.StatusText(status)))
 		return
 	}
 	var parsed struct {
@@ -1560,15 +1571,20 @@ func (h *DashboardHandler) writeConnectionModels(w http.ResponseWriter, r *http.
 		Models []any `json:"models"`
 	}
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		handlerutil.WriteJSONError(w, http.StatusBadGateway, "invalid models response")
+		h.writeStaticModelFallback(w, conn, "invalid models response")
 		return
 	}
 	models := parsed.Data
 	if models == nil {
 		models = parsed.Models
 	}
-	if models == nil {
-		models = []any{}
+	if models == nil || len(models) == 0 {
+		// A 200 with an empty list is the same dead end as a 404 for a node
+		// that does serve chat: the operator gets an empty Import dialog with
+		// no explanation. Fall back to whatever the node's own registry rows
+		// say, and say where the list came from.
+		h.writeStaticModelFallback(w, conn, "upstream returned no models")
+		return
 	}
 	handlerutil.WriteJSON(w, http.StatusOK, map[string]any{
 		"provider":     conn.Provider,
