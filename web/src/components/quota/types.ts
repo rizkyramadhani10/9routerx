@@ -441,6 +441,23 @@ export function parseQuotaData(provider: string, data: unknown): NormalizedQuota
   try {
     const prov = (provider || '').toLowerCase()
     switch (prov) {
+      case 'freepi':
+      case 'fp':
+        if (d.quotas) {
+          Object.entries(d.quotas).forEach(([name, quota]) => {
+            normalizedQuotas.push({
+              name,
+              used: Number(quota.used) || 0,
+              total: Number(quota.total) || 0,
+              resetAt: (quota.resetAt as string) || null,
+              remainingPercentage: quota.remainingPercentage !== undefined ? Number(quota.remainingPercentage) : undefined,
+              unlimited: Boolean(quota.unlimited),
+              unit: quota.unit as string | undefined,
+            })
+          })
+        }
+        break
+
       case 'github':
         if (d.quotas) {
           Object.entries(d.quotas).forEach(([name, quota]) => {

@@ -109,6 +109,7 @@
   let deletingId = $state<string | null>(null)
   let togglingId = $state<string | null>(null)
   let bulkToggling = $state(false)
+  let providerNodes = $state<{ id: string; name?: string; type?: string }[]>([])
 
   // Filters
   let providerFilter = $state('all')
@@ -605,8 +606,18 @@
   }
 
   function providerLabel(providerId: string): string {
+    const node = providerNodes.find((n) => n.id === providerId)
+    if (node?.name) return node.name
     const cat = PROVIDER_CATALOG.find((p) => p.id === providerId || p.alias === providerId)
-    return cat?.name || providerId
+    if (cat?.name) return cat.name
+    if (providerId === 'freepi' || providerId === 'fp') return 'FreePI'
+    if (providerId.startsWith('openai-compatible-')) {
+      return providerId.replace('openai-compatible-chat-', '').replace('openai-compatible-', '')
+    }
+    if (providerId.startsWith('anthropic-compatible-')) {
+      return providerId.replace('anthropic-compatible-chat-', '').replace('anthropic-compatible-', '')
+    }
+    return providerId
   }
 
   function isConnectionDepleted(conn: ProviderConnection): boolean {
@@ -921,6 +932,9 @@
   })
 
   onMount(() => {
+    void api.getProviderNodes().then((nodes) => {
+      if (Array.isArray(nodes)) providerNodes = nodes
+    }).catch(() => {})
     // Seed from props to avoid a flash of empty state
     if (initialConns.length > 0 && connections.length === 0) {
       connections = initialConns

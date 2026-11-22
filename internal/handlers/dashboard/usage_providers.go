@@ -103,6 +103,8 @@ func fetchProviderUsage(ctx context.Context, provider string, data map[string]an
 		return fetchZcodeUsage(ctx, firstNonEmptyStr(psdStr(psd, "zcodeJwtToken"), psdStr(psd, "zaiBusinessToken"), accessToken, apiKey), psdStr(psd, "deviceId")), true
 	case "glm", "glm-cn":
 		return fetchGLMUsage(ctx, provider, firstNonEmptyStr(apiKey, accessToken)), true
+	case "freepi":
+		return fetchFreePiUsage(ctx, firstNonEmptyStr(accessToken, apiKey)), true
 	default:
 		if isCustomQuotaProvider(provider, psd) {
 			return fetchCustomCreditsUsage(ctx, provider, data)

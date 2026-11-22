@@ -1469,6 +1469,7 @@ var KnownProviders = map[string]ProviderConfig{
 	},
 	"freepi": {
 		BaseURL:    "https://api.freepi.ai/v1/chat/completions",
+		UsageURL:   "https://api.freepi.ai/me/stats",
 		AuthHeader: "Authorization",
 		AuthScheme: "bearer",
 		StaticHeaders: map[string]string{

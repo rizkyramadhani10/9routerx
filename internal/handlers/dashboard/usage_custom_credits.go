@@ -136,7 +136,7 @@ func fetchCustomCreditsUsage(ctx context.Context, provider string, data map[stri
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := usageHTTPClient.Do(req)
 	if err != nil {
 		return usageResult{message: fmt.Sprintf("Quota request failed: %v", err), bare: true}, true
 	}

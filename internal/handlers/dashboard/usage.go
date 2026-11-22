@@ -76,6 +76,34 @@ func (h *DashboardHandler) HandleGetConnectionUsage(w http.ResponseWriter, r *ht
 	if conn.Data != "" {
 		_ = json.Unmarshal([]byte(conn.Data), &data)
 	}
+	if data == nil {
+		data = map[string]any{}
+	}
+
+	// For compatible providers, enrich providerSpecificData with node's baseUrl, quotaPath, nodeName
+	if strings.HasPrefix(conn.Provider, "openai-compatible-") || strings.HasPrefix(conn.Provider, "anthropic-compatible-") {
+		if node, nodeData, _ := h.Repo.GetProviderNodeByID(conn.Provider); node != nil {
+			psd, _ := data["providerSpecificData"].(map[string]any)
+			if psd == nil {
+				psd = map[string]any{}
+			}
+			if node.Name != nil && *node.Name != "" && psd["nodeName"] == nil {
+				psd["nodeName"] = *node.Name
+			}
+			if nodeData != nil && nodeData.BaseURL != "" && psd["baseUrl"] == nil {
+				psd["baseUrl"] = nodeData.BaseURL
+			}
+			if node.Data != "" && psd["quotaPath"] == nil {
+				var rawMap map[string]any
+				if err := json.Unmarshal([]byte(node.Data), &rawMap); err == nil && rawMap != nil {
+					if qp, ok := rawMap["quotaPath"].(string); ok && qp != "" {
+						psd["quotaPath"] = qp
+					}
+				}
+			}
+			data["providerSpecificData"] = psd
+		}
+	}
 
 	// Live provider quota fetchers (ports of open-sse/services/usage/*.js).
 	// Antigravity keeps its existing dedicated path below.

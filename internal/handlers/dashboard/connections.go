@@ -72,9 +72,22 @@ func (h *DashboardHandler) HandleGetProvidersClient(w http.ResponseWriter, r *ht
 		handlerutil.WriteJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	nodes, _ := h.Repo.GetProviderNodes()
+	nodeMap := make(map[string]*models.ProviderNode, len(nodes))
+	for _, n := range nodes {
+		if n != nil {
+			nodeMap[n.ID] = n
+		}
+	}
+
 	eligible := make([]*models.ProviderConnection, 0, len(conns))
 	for _, c := range conns {
 		if c != nil && isUsageEligibleConnection(c) {
+			if strings.HasPrefix(c.Provider, "openai-compatible-") || strings.HasPrefix(c.Provider, "anthropic-compatible-") {
+				if _, ok := nodeMap[c.Provider]; !ok {
+					continue
+				}
+			}
 			eligible = append(eligible, c)
 		}
 	}
@@ -122,7 +135,20 @@ func (h *DashboardHandler) HandleGetProvidersClient(w http.ResponseWriter, r *ht
 	pageConns := accountFiltered[start:end]
 	sanitized := make([]map[string]any, 0, len(pageConns))
 	for _, c := range pageConns {
-		sanitized = append(sanitized, sanitizeProviderConnection(c))
+		item := sanitizeProviderConnection(c)
+		if strings.HasPrefix(c.Provider, "openai-compatible-") || strings.HasPrefix(c.Provider, "anthropic-compatible-") {
+			if node, ok := nodeMap[c.Provider]; ok && node != nil {
+				psd, _ := item["providerSpecificData"].(map[string]any)
+				if psd == nil {
+					psd = map[string]any{}
+				}
+				if node.Name != nil && *node.Name != "" && psd["nodeName"] == nil {
+					psd["nodeName"] = *node.Name
+				}
+				item["providerSpecificData"] = psd
+			}
+		}
+		sanitized = append(sanitized, item)
 	}
 	handlerutil.WriteJSON(w, http.StatusOK, map[string]any{
 		"connections":     sanitized,
@@ -145,9 +171,9 @@ const (
 // (registry features.usage).
 var usageSupportedProviders = []string{
 	"antigravity", "claude", "codebuddy-cn", "codebuddy-intl", "codex",
-	"commandcode", "deepseek", "gemini-cli", "gemini-web", "github", "glm", "glm-cn",
+	"commandcode", "cursor", "deepseek", "freepi", "gemini-cli", "gemini-web", "github", "glm", "glm-cn",
 	"grok-cli", "groq", "kimi", "kiro", "minimax", "minimax-cn", "minimax-code",
-	"minimax-code-global", "ollama",
+	"minimax-code-global", "nous", "ollama",
 	"opencode-go", "opencode-zen", "qoder", "qoder-cn", "trae",
 	"vercel-ai-gateway", "xiaomi-mimo", "zed",
 	"zcode",
@@ -156,8 +182,8 @@ var usageSupportedProviders = []string{
 // usageApikeyProviders mirrors upstream USAGE_APIKEY_PROVIDERS
 // (registry features.usageApikey).
 var usageApikeyProviders = []string{
-	"codebuddy-cn", "codebuddy-intl", "commandcode", "deepseek", "gemini-web", "glm",
-	"glm-cn", "groq", "kimi", "kiro", "minimax", "minimax-cn", "ollama",
+	"codebuddy-cn", "codebuddy-intl", "commandcode", "deepseek", "freepi", "gemini-web", "glm",
+	"glm-cn", "groq", "kimi", "kiro", "minimax", "minimax-cn", "nous", "ollama",
 	"opencode-go", "opencode-zen", "qoder", "qoder-cn", "vercel-ai-gateway",
 	"xiaomi-mimo",
 }
@@ -172,6 +198,9 @@ func strSliceContains(list []string, v string) bool {
 }
 
 func isUsageEligibleConnection(c *models.ProviderConnection) bool {
+	if strings.HasPrefix(c.Provider, "openai-compatible-") || strings.HasPrefix(c.Provider, "anthropic-compatible-") {
+		return true
+	}
 	if !strSliceContains(usageSupportedProviders, c.Provider) {
 		return false
 	}
@@ -374,6 +403,7 @@ func sanitizeProviderConnection(c *models.ProviderConnection) map[string]any {
 			"githubLogin", "githubName", "githubEmail", "githubUserId",
 			"username", "firstName", "lastName", "authMethod", "authKind",
 			"profileArn", "accessKeyId", "profile",
+			"nodeName", "quotaEnabled", "quotaPath",
 		} {
 			if v, ok := psd[f]; ok && v != nil {
 				out[f] = v

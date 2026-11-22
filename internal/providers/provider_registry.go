@@ -1994,6 +1994,7 @@ var ProviderRegistry = map[string]ProviderMeta{
 		Priority:    85,
 		Description: "FreePI unified platform with free high-speed models and ad-supported access.",
 		Website:     "https://freepi.ai",
+		Usage:       true,
 		AuthModes:   []string{"oauth", "apikey"},
 		ModelsFetcher: &Fetcher{
 			URL:  "https://api.freepi.ai/client-version",
