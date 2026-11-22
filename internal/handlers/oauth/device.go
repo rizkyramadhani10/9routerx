@@ -24,7 +24,7 @@ import (
 var deviceProviders = []string{
 	"qoder", "qoder-cn", "kilocode", "grok-cli", "github", "kiro", "kimi", "kimi-coding",
 	"codebuddy-cn", "codebuddy-intl", "muse", "minimax-code", "minimax-code-global", "nous",
-	"glm", "zcode",
+	"glm", "zcode", "freepi",
 }
 
 func deviceSupported(p string) bool {
@@ -211,6 +211,8 @@ func deviceStart(ctx context.Context, provider, region, startURL, authMethod str
 		return glmStart(ctx)
 	case "zcode":
 		return zcodeStartContext(ctx, provider)
+	case "freepi":
+		return freepiStart(ctx)
 	default:
 		return nil, fmt.Errorf("unsupported provider")
 	}
@@ -492,6 +494,8 @@ func devicePoll(ctx context.Context, provider, code string, session map[string]a
 		t, err = glmPoll(ctx, session, code)
 	case "zcode":
 		t, err = zcodePollContext(ctx, provider, code, session)
+	case "freepi":
+		t, err = freepiPoll(ctx, code)
 	default:
 		return t, "error", "unsupported provider"
 	}
@@ -524,6 +528,7 @@ func (h *OAuthHandler) saveDeviceConnection(provider string, t deviceTokens) sav
 		"codebuddy-cn": "CodeBuddy", "codebuddy-intl": "CodeBuddy",
 		"zcode": "ZCode",
 		"nous":  "Nous Research", "glm": "Zai GLM Coding",
+		"freepi": "FreePI",
 	}[provider])
 	id := provider + "-" + shortHash(t.access)
 	dataMap := map[string]any{"apiKey": t.access, "accessToken": t.access}

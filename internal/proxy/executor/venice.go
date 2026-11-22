@@ -73,6 +73,7 @@ func getVeniceAttestationToken(ctx context.Context, client *http.Client) (string
 	mintReq.Header.Set("Sec-Fetch-Dest", "empty")
 	mintReq.Header.Set("Sec-Fetch-Mode", "cors")
 	mintReq.Header.Set("Sec-Fetch-Site", "same-site")
+	mintReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36")
 
 	resp, err := client.Do(mintReq)
 	if err != nil {
@@ -194,12 +195,20 @@ func formatVenicePayload(model string, bodyBytes []byte) ([]byte, string, error)
 	return b, rawModel, err
 }
 
+func isVeniceOfficialKey(key string) bool {
+	k := strings.TrimSpace(key)
+	if k == "" || k == "public" || k == "none" || k == "default" || strings.HasPrefix(k, "no-auth") {
+		return false
+	}
+	return true
+}
+
 // ForwardVenice routes requests to Venice AI.
 // When an API key is present, it uses the official OpenAI-compatible endpoint.
 // When no API key is present, it uses the outerface keyless inference API with Chrome 133 attestation.
 func ForwardVenice(w http.ResponseWriter, req *Request) error {
 	// 1. If user provided a paid/custom API key, route via official API endpoint
-	if strings.TrimSpace(req.APIKey) != "" {
+	if isVeniceOfficialKey(req.APIKey) {
 		req.Config.BaseURL = veniceOfficialAPIURL
 		req.Config.AuthHeader = "Authorization"
 		req.Config.AuthScheme = "bearer"
@@ -219,9 +228,8 @@ func ForwardVenice(w http.ResponseWriter, req *Request) error {
 
 	token, err := getVeniceAttestationToken(ctx, client)
 	if err != nil {
-		log.Warn("venice", "attestation mint error, falling back to direct API", "error", err)
-		// Fallback to OpenAI standard if mint fails
-		return ForwardOpenAI(w, req)
+		log.Warn("venice", "attestation mint error", "error", err)
+		return fmt.Errorf("venice attestation mint failed: %w", err)
 	}
 
 	payloadBytes, resolvedModel, err := formatVenicePayload(req.ModelName, req.Body)
@@ -247,6 +255,7 @@ func ForwardVenice(w http.ResponseWriter, req *Request) error {
 	httpReq.Header.Set("Sec-Fetch-Dest", "empty")
 	httpReq.Header.Set("Sec-Fetch-Mode", "cors")
 	httpReq.Header.Set("Sec-Fetch-Site", "same-site")
+	httpReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36")
 
 	resp, err := client.Do(httpReq)
 	if err != nil {
