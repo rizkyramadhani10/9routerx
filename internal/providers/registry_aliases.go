@@ -98,4 +98,7 @@ var RegistryAliases = map[string]string{
 	"arena-ai":            "arena",
 	"kimi-web":            "kweb",
 	"chatgpt-web":         "cgw",
+	"venice":              "vn",
+	"koma-free":           "koma",
+	"notrack":             "nt",
 }

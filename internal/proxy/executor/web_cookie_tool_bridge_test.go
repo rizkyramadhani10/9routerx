@@ -155,4 +155,32 @@ func TestParseWebCookieToolCallReply(t *testing.T) {
 			t.Fatalf("failed to parse raw brace call: %+v", calls)
 		}
 	})
+
+	t.Run("parses_tool_call_xml_tags", func(t *testing.T) {
+		text := "Sure! Let me check the weather.\n<tool_call>\n{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Tokyo\"}}\n</tool_call>\n"
+		content, calls := ParseWebCookieToolCallReply(text)
+		if len(calls) != 1 {
+			t.Fatalf("expected 1 call, got %d", len(calls))
+		}
+		if calls[0].Name != "get_weather" || calls[0].Arguments["city"] != "Tokyo" {
+			t.Errorf("unexpected call: %+v", calls[0])
+		}
+		if strings.Contains(content, "<tool_call>") {
+			t.Errorf("content still contains tool_call tag: %s", content)
+		}
+	})
+
+	t.Run("parses_tool_use_tags", func(t *testing.T) {
+		text := "Invoking tool:\n<tool_use name=\"search_web\">{\"query\": \"golang 1.24\"}</tool_use>\nSearching..."
+		content, calls := ParseWebCookieToolCallReply(text)
+		if len(calls) != 1 {
+			t.Fatalf("expected 1 call, got %d", len(calls))
+		}
+		if calls[0].Name != "search_web" || calls[0].Arguments["query"] != "golang 1.24" {
+			t.Errorf("unexpected call: %+v", calls[0])
+		}
+		if strings.Contains(content, "<tool_use") {
+			t.Errorf("content still contains tool_use tag: %s", content)
+		}
+	})
 }

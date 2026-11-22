@@ -202,7 +202,9 @@ func RenderWebCookieToolTranscript(messages []translator.OpenAIMessage, style st
 }
 
 var (
-	fencedToolRe = regexp.MustCompile("(?s)```(?:tool_call|json)?\\s*(\\{.*?\\})\\s*```")
+	fencedToolRe  = regexp.MustCompile("(?s)```(?:tool_call|json)?\\s*(\\{.*?\\})\\s*```")
+	toolCallTagRe = regexp.MustCompile(`(?s)<tool_call>\s*(\{.*?\})\s*</tool_call>`)
+	xmlToolUseRe  = regexp.MustCompile(`(?s)<tool_use\s+name=["']([^"']+)["']\s*>(.*?)</tool_use>`)
 	// balancedBraceRe locates a top-level JSON object that opens on {"name" —
 	// the shape a model emits in raw prose without any fence. The balanced
 	// scan below (not the regex) is what actually cuts it out; the regex only
@@ -266,6 +268,26 @@ func ParseWebCookieToolCallReply(text string) (content string, calls []WebCookie
 		}
 	}
 
+	// 2b. <tool_call>{...}</tool_call> tags
+	for _, m := range toolCallTagRe.FindAllStringSubmatch(raw, -1) {
+		if len(m) > 1 {
+			candidates = append(candidates, m[1])
+		}
+	}
+
+	// 2c. <tool_use name="...">...</tool_use> tags
+	for _, m := range xmlToolUseRe.FindAllStringSubmatch(raw, -1) {
+		if len(m) > 2 {
+			fnName := strings.TrimSpace(m[1])
+			argsPayload := strings.TrimSpace(m[2])
+			if strings.HasPrefix(argsPayload, "{") {
+				candidates = append(candidates, fmt.Sprintf(`{"name": %q, "arguments": %s}`, fnName, argsPayload))
+			} else {
+				candidates = append(candidates, fmt.Sprintf(`{"name": %q, "arguments": {}}`, fnName))
+			}
+		}
+	}
+
 	// 3. Raw JSON brace candidate with "name". A regex cannot match balanced
 	// braces, so the match start is found first and the closing brace is
 	// located with a depth scan that skips string literals.
@@ -300,6 +322,8 @@ func ParseWebCookieToolCallReply(text string) (content string, calls []WebCookie
 	if len(calls) > 0 {
 		cleaned = strings.ReplaceAll(cleaned, ToolMarker, "\n")
 		cleaned = fencedToolRe.ReplaceAllString(cleaned, "")
+		cleaned = toolCallTagRe.ReplaceAllString(cleaned, "")
+		cleaned = xmlToolUseRe.ReplaceAllString(cleaned, "")
 		cleaned = balancedBraceRe.ReplaceAllStringFunc(cleaned, func(m string) string {
 			// Only strip the brace blob when it parses as a tool call; a
 			// non-tool JSON object in the prose must survive untouched.

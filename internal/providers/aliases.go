@@ -168,6 +168,10 @@ var ProviderAliasMap = map[string]string{
 	"arena-web":      "arena-ai",
 	"venice-ai":      "venice",
 	"veniceai":       "venice",
+	"koma":           "koma-free",
+	"komafree":       "koma-free",
+	"nt":             "notrack",
+	"notrack-ai":     "notrack",
 }
 
 // ResolveAlias returns the canonical provider ID for an alias, or the alias itself if not found.

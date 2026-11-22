@@ -127,7 +127,7 @@ func getVeniceAttestationToken(ctx context.Context, client *http.Client) (string
 	return tok, nil
 }
 
-func formatVenicePayload(model string, bodyBytes []byte) ([]byte, string, error) {
+func formatVenicePayload(model string, bodyBytes []byte) ([]byte, string, bool, error) {
 	rawModel := strings.TrimPrefix(model, "venice/")
 	rawModel = strings.TrimPrefix(rawModel, "venice-ai/")
 	rawModel = strings.TrimPrefix(rawModel, "veniceai/")
@@ -137,7 +137,18 @@ func formatVenicePayload(model string, bodyBytes []byte) ([]byte, string, error)
 
 	var bodyMap map[string]any
 	if err := json.Unmarshal(bodyBytes, &bodyMap); err != nil {
-		return nil, rawModel, err
+		return nil, rawModel, false, err
+	}
+
+	rawTools, _ := bodyMap["tools"].([]any)
+	toolMode := len(rawTools) > 0
+
+	var instructions string
+	var reminder string
+	if toolMode {
+		instructions = BuildWebCookieToolInstructions(rawTools, bodyMap["tool_choice"], "fenced")
+		rule := ParseToolChoiceRule(bodyMap["tool_choice"])
+		reminder = BuildWebCookieToolReminder("fenced", rule)
 	}
 
 	messages, _ := bodyMap["messages"].([]any)
@@ -150,6 +161,51 @@ func formatVenicePayload(model string, bodyBytes []byte) ([]byte, string, error)
 			continue
 		}
 		role, _ := msg["role"].(string)
+
+		// Tool result turns
+		if role == "tool" {
+			text := deepAIContentToText(msg["content"])
+			if text != "" {
+				name, _ := msg["name"].(string)
+				if name == "" {
+					name = "tool"
+				}
+				prompt = append(prompt, map[string]any{
+					"role":    "user",
+					"content": fmt.Sprintf("%s %s: %s %s", ToolResultMarker, name, text, ToolResultMarker),
+				})
+			}
+			continue
+		}
+
+		// Assistant turns with tool calls
+		if role == "assistant" {
+			if toolCalls, ok := msg["tool_calls"].([]any); ok && len(toolCalls) > 0 {
+				text := deepAIContentToText(msg["content"])
+				var blocks []string
+				for _, tc := range toolCalls {
+					if tcm, ok := tc.(map[string]any); ok {
+						fn, _ := tcm["function"].(map[string]any)
+						fnName, _ := fn["name"].(string)
+						fnArgs := "{}"
+						if a, ok := fn["arguments"].(string); ok && a != "" {
+							fnArgs = a
+						}
+						blocks = append(blocks, fmt.Sprintf("```tool_call\n{\"name\": %q, \"arguments\": %s}\n```", fnName, fnArgs))
+					}
+				}
+				callContent := strings.Join(blocks, "\n")
+				if text != "" {
+					callContent = text + "\n" + callContent
+				}
+				prompt = append(prompt, map[string]any{
+					"role":    "assistant",
+					"content": callContent,
+				})
+				continue
+			}
+		}
+
 		content := deepAIContentToText(msg["content"])
 		if role == "system" {
 			systemParts = append(systemParts, content)
@@ -161,6 +217,27 @@ func formatVenicePayload(model string, bodyBytes []byte) ([]byte, string, error)
 			prompt = append(prompt, map[string]any{
 				"role":    targetRole,
 				"content": content,
+			})
+		}
+	}
+
+	if instructions != "" {
+		systemParts = append([]string{instructions}, systemParts...)
+	}
+
+	if reminder != "" {
+		reanchored := false
+		for i := len(prompt) - 1; i >= 0; i-- {
+			if prompt[i]["role"] == "user" {
+				prompt[i]["content"] = fmt.Sprintf("%s\n\n%s", prompt[i]["content"], reminder)
+				reanchored = true
+				break
+			}
+		}
+		if !reanchored {
+			prompt = append(prompt, map[string]any{
+				"role":    "user",
+				"content": reminder,
 			})
 		}
 	}
@@ -188,19 +265,26 @@ func formatVenicePayload(model string, bodyBytes []byte) ([]byte, string, error)
 		payload["topP"] = topP
 	}
 	if len(systemParts) > 0 {
-		payload["systemPrompt"] = strings.Join(systemParts, "\n")
+		payload["systemPrompt"] = strings.Join(systemParts, "\n\n")
 	}
 
 	b, err := json.Marshal(payload)
-	return b, rawModel, err
+	return b, rawModel, toolMode, err
 }
 
 func isVeniceOfficialKey(key string) bool {
 	k := strings.TrimSpace(key)
-	if k == "" || k == "public" || k == "none" || k == "default" || strings.HasPrefix(k, "no-auth") {
+	if k == "" || k == "public" || k == "none" || k == "default" ||
+		strings.HasPrefix(k, "no-auth") ||
+		strings.HasPrefix(k, "VENICE_INFERENCE_KEY_") ||
+		strings.HasPrefix(k, "dummy") {
 		return false
 	}
-	return true
+	// Official Venice paid keys start with vnc_ or venice- or venice_
+	if strings.HasPrefix(k, "vnc_") || strings.HasPrefix(k, "venice-") || strings.HasPrefix(k, "venice_") {
+		return true
+	}
+	return false
 }
 
 // ForwardVenice routes requests to Venice AI.
@@ -232,7 +316,7 @@ func ForwardVenice(w http.ResponseWriter, req *Request) error {
 		return fmt.Errorf("venice attestation mint failed: %w", err)
 	}
 
-	payloadBytes, resolvedModel, err := formatVenicePayload(req.ModelName, req.Body)
+	payloadBytes, resolvedModel, toolMode, err := formatVenicePayload(req.ModelName, req.Body)
 	if err != nil {
 		return fmt.Errorf("venice format payload: %w", err)
 	}
@@ -273,6 +357,181 @@ func ForwardVenice(w http.ResponseWriter, req *Request) error {
 
 	created := time.Now().Unix()
 	chatCmplID := fmt.Sprintf("chatcmpl-vnc-%d", time.Now().UnixNano())
+
+	// If tools were provided in the request, bridge model output into tool_calls
+	if toolMode {
+		var fullText strings.Builder
+		scanner := bufio.NewScanner(resp.Body)
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if line == "" {
+				continue
+			}
+			var obj map[string]any
+			if err := json.Unmarshal([]byte(line), &obj); err == nil {
+				if t, ok := obj["text"].(string); ok {
+					fullText.WriteString(t)
+				} else if delta, ok := obj["delta"].(string); ok {
+					fullText.WriteString(delta)
+				} else if c, ok := obj["content"].(string); ok {
+					fullText.WriteString(c)
+				}
+			}
+		}
+
+		rawText := fullText.String()
+		content, calls := ParseWebCookieToolCallReply(rawText)
+
+		promptTokens := (len(req.Body) + 3) / 4
+		outLen := len(content)
+		if len(calls) > 0 {
+			cb, _ := json.Marshal(calls)
+			outLen += len(cb)
+		}
+		completionTokens := (outLen + 3) / 4
+		totalTokens := promptTokens + completionTokens
+
+		usageMap := map[string]any{
+			"prompt_tokens":     promptTokens,
+			"completion_tokens": completionTokens,
+			"total_tokens":      totalTokens,
+			"estimated":         true,
+		}
+
+		if req.IsStream {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Connection", "keep-alive")
+			w.WriteHeader(http.StatusOK)
+
+			flusher, _ := w.(http.Flusher)
+
+			initDelta := map[string]any{"role": "assistant"}
+			if len(calls) == 0 || content != "" {
+				initDelta["content"] = content
+			}
+			initChunk := map[string]any{
+				"id":      chatCmplID,
+				"object":  "chat.completion.chunk",
+				"created": created,
+				"model":   resolvedModel,
+				"choices": []any{
+					map[string]any{
+						"index": 0,
+						"delta": initDelta,
+					},
+				},
+			}
+			ib, _ := json.Marshal(initChunk)
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", string(ib))
+			if flusher != nil {
+				flusher.Flush()
+			}
+
+			finishReason := "stop"
+			if len(calls) > 0 {
+				finishReason = "tool_calls"
+				for i, c := range calls {
+					argsBytes, _ := json.Marshal(c.Arguments)
+					tcChunk := map[string]any{
+						"id":      chatCmplID,
+						"object":  "chat.completion.chunk",
+						"created": created,
+						"model":   resolvedModel,
+						"choices": []any{
+							map[string]any{
+								"index": 0,
+								"delta": map[string]any{
+									"tool_calls": []any{
+										map[string]any{
+											"index": i,
+											"id":    GenerateWebCookieToolCallID(),
+											"type":  "function",
+											"function": map[string]any{
+												"name":      c.Name,
+												"arguments": string(argsBytes),
+											},
+										},
+									},
+								},
+							},
+						},
+					}
+					tcb, _ := json.Marshal(tcChunk)
+					_, _ = fmt.Fprintf(w, "data: %s\n\n", string(tcb))
+					if flusher != nil {
+						flusher.Flush()
+					}
+				}
+			}
+
+			finalChunk := map[string]any{
+				"id":      chatCmplID,
+				"object":  "chat.completion.chunk",
+				"created": created,
+				"model":   resolvedModel,
+				"choices": []any{
+					map[string]any{
+						"index":         0,
+						"delta":         map[string]any{},
+						"finish_reason": finishReason,
+					},
+				},
+				"usage": usageMap,
+			}
+			fb, _ := json.Marshal(finalChunk)
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", string(fb))
+			_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+			if flusher != nil {
+				flusher.Flush()
+			}
+			return nil
+		}
+
+		// Non-stream with tools
+		choiceMsg := map[string]any{
+			"role":    "assistant",
+			"content": content,
+		}
+		finishReason := "stop"
+		if len(calls) > 0 {
+			finishReason = "tool_calls"
+			var toolCallObjs []map[string]any
+			for _, c := range calls {
+				argsBytes, _ := json.Marshal(c.Arguments)
+				toolCallObjs = append(toolCallObjs, map[string]any{
+					"id":   GenerateWebCookieToolCallID(),
+					"type": "function",
+					"function": map[string]any{
+						"name":      c.Name,
+						"arguments": string(argsBytes),
+					},
+				})
+			}
+			choiceMsg["tool_calls"] = toolCallObjs
+		}
+
+		respObj := map[string]any{
+			"id":      chatCmplID,
+			"object":  "chat.completion",
+			"created": created,
+			"model":   resolvedModel,
+			"choices": []any{
+				map[string]any{
+					"index":         0,
+					"message":       choiceMsg,
+					"finish_reason": finishReason,
+				},
+			},
+			"usage": usageMap,
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		rb, _ := json.Marshal(respObj)
+		_, _ = w.Write(rb)
+		return nil
+	}
 
 	if req.IsStream {
 		w.Header().Set("Content-Type", "text/event-stream")

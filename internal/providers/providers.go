@@ -1476,6 +1476,14 @@ var KnownProviders = map[string]ProviderConfig{
 			"x-client-version": "0.6.25",
 		},
 	},
+	"koma-free": {
+		BaseURL: "https://koma.run/api/v1/koma-free/chat/completions",
+		NoAuth:  true,
+	},
+	"notrack": {
+		BaseURL: "https://notrack.ai/api/dispatch",
+		NoAuth:  true,
+	},
 	"ovh": {
 		BaseURL: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions",
 		NoAuth:  true,
