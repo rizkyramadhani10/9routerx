@@ -21,16 +21,32 @@ import (
 const (
 	freePiClientVersion = "0.6.25"
 	freePiAdsInterval   = 60 * time.Second
+	freePiLaunchTTL     = 55 * time.Minute
 	freePiChatURL       = "https://api.freepi.ai/v1/chat/completions"
 	freePiNextAdURL     = "https://api.freepi.ai/ads/next?slot=banner"
 	freePiImpressionURL = "https://api.freepi.ai/ads/impression"
+	freePiMeURL         = "https://api.freepi.ai/me"
 )
 
 var (
 	freePiSessionMu      sync.Mutex
 	freePiSessions       = make(map[string]string)
 	freePiLastImpression = make(map[string]time.Time)
+	freePiLastLaunch     = make(map[string]time.Time)
+	freePiTokenMu        sync.Mutex
+	freePiTokenLocks     = make(map[string]*sync.Mutex)
 )
+
+func getFreePiTokenLock(token string) *sync.Mutex {
+	freePiTokenMu.Lock()
+	defer freePiTokenMu.Unlock()
+	m, ok := freePiTokenLocks[token]
+	if !ok {
+		m = &sync.Mutex{}
+		freePiTokenLocks[token] = m
+	}
+	return m
+}
 
 func randomUUID() string {
 	b := make([]byte, 16)
@@ -142,7 +158,93 @@ func fireFreePiAdCycle(ctx context.Context, client *http.Client, token, sessionI
 	}
 }
 
-// ForwardFreePi routes a chat request to FreePI with keepalive ad impression and 429 auto-retry.
+// launchFreePiHandshake implements the official Session Launch Handshake (session_start) from xrouter PR #19.
+// Fetches banner ad with x-ad-trigger: "launch", fires TryGravity tracking pixel, reports impression to
+// /ads/impression, and syncs allowance via GET /me with 55m TTL cache.
+func launchFreePiHandshake(ctx context.Context, client *http.Client, token, sessionID string) {
+	if token == "" {
+		return
+	}
+	freePiSessionMu.Lock()
+	last := freePiLastLaunch[token]
+	if time.Since(last) < freePiLaunchTTL {
+		freePiSessionMu.Unlock()
+		return
+	}
+	freePiLastLaunch[token] = time.Now()
+	freePiLastImpression[token] = time.Now()
+	freePiSessionMu.Unlock()
+
+	turnID := randomUUID()
+	reqCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+
+	adReq, err := http.NewRequestWithContext(reqCtx, http.MethodGet, freePiNextAdURL, nil)
+	if err != nil {
+		return
+	}
+	adReq.Header.Set("Authorization", "Bearer "+strings.TrimSpace(token))
+	adReq.Header.Set("Content-Type", "application/json")
+	adReq.Header.Set("x-session-id", sessionID)
+	adReq.Header.Set("x-turn-id", turnID)
+	adReq.Header.Set("x-client-version", freePiClientVersion)
+	adReq.Header.Set("x-client-os", "windows")
+	adReq.Header.Set("x-client-arch", "amd64")
+	adReq.Header.Set("x-ad-trigger", "launch")
+	adReq.Header.Set("x-ad-context", "none")
+
+	resp, err := client.Do(adReq)
+	if err == nil && resp != nil {
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			body, _ := io.ReadAll(resp.Body)
+			var ad freePiAdResponse
+			if err := json.Unmarshal(body, &ad); err == nil && ad.AdID != "" {
+				// Fire TryGravity tracking pixel
+				if ad.ImpURL != "" && strings.HasPrefix(ad.ImpURL, "http") {
+					impCtx, impCancel := context.WithTimeout(ctx, 4*time.Second)
+					if impReq, err := http.NewRequestWithContext(impCtx, http.MethodGet, ad.ImpURL, nil); err == nil {
+						if impResp, err := client.Do(impReq); err == nil && impResp != nil {
+							_ = impResp.Body.Close()
+						}
+					}
+					impCancel()
+				}
+
+				// Report ad impression back to FreePI
+				impPayload, _ := json.Marshal(map[string]any{
+					"ad_id":       ad.AdID,
+					"click_token": ad.ClickToken,
+					"imp_fired":   ad.ImpURL != "",
+				})
+				repCtx, repCancel := context.WithTimeout(ctx, 5*time.Second)
+				if repReq, err := http.NewRequestWithContext(repCtx, http.MethodPost, freePiImpressionURL, bytes.NewReader(impPayload)); err == nil {
+					repReq.Header.Set("Authorization", "Bearer "+strings.TrimSpace(token))
+					repReq.Header.Set("Content-Type", "application/json")
+					repReq.Header.Set("x-session-id", sessionID)
+					if repResp, err := client.Do(repReq); err == nil && repResp != nil {
+						_ = repResp.Body.Close()
+					}
+				}
+				repCancel()
+			}
+		}
+	}
+
+	// Official CLI calls GET /me after launch banner to synchronize quota allowance and reward state
+	meCtx, meCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer meCancel()
+	if meReq, err := http.NewRequestWithContext(meCtx, http.MethodGet, freePiMeURL, nil); err == nil {
+		meReq.Header.Set("Authorization", "Bearer "+strings.TrimSpace(token))
+		meReq.Header.Set("Content-Type", "application/json")
+		meReq.Header.Set("x-session-id", sessionID)
+		if meResp, err := client.Do(meReq); err == nil && meResp != nil {
+			_ = meResp.Body.Close()
+		}
+	}
+}
+
+// ForwardFreePi routes a chat request to FreePI with keepalive ad impression, launch handshake, and strict single concurrency.
 func ForwardFreePi(w http.ResponseWriter, req *Request) error {
 	ctx := req.Ctx
 	if ctx == nil {
@@ -158,12 +260,28 @@ func ForwardFreePi(w http.ResponseWriter, req *Request) error {
 	sessionID := getFreePiSessionID(token)
 	turnID := randomUUID()
 
-	// Heartbeat: fire ad impression cycle in background if older than 60s
+	// 1. Strict single-concurrency lock (limit = 1 per account) with post-stream grace delay (xrouter PR #19)
 	if token != "" {
+		tLock := getFreePiTokenLock(token)
+		tLock.Lock()
+		defer func() {
+			time.Sleep(500 * time.Millisecond) // post-stream settling delay for upstream socket reset
+			tLock.Unlock()
+		}()
+
+		// 2. Session Launch Handshake: pre-warm account if not yet performed or expired (55m TTL)
 		freePiSessionMu.Lock()
-		last := freePiLastImpression[token]
+		lastLaunch := freePiLastLaunch[token]
 		freePiSessionMu.Unlock()
-		if time.Since(last) > freePiAdsInterval {
+		if time.Since(lastLaunch) >= freePiLaunchTTL {
+			launchFreePiHandshake(context.Background(), client, token, sessionID)
+		}
+
+		// 3. Heartbeat: fire ad impression cycle in background if older than 60s
+		freePiSessionMu.Lock()
+		lastImpression := freePiLastImpression[token]
+		freePiSessionMu.Unlock()
+		if time.Since(lastImpression) > freePiAdsInterval {
 			go fireFreePiAdCycle(context.Background(), client, token, sessionID, turnID)
 		}
 	}
@@ -181,6 +299,9 @@ func ForwardFreePi(w http.ResponseWriter, req *Request) error {
 		httpReq.Header.Set("x-client-version", freePiClientVersion)
 		httpReq.Header.Set("x-session-id", sessionID)
 		httpReq.Header.Set("x-turn-id", turnID)
+		httpReq.Header.Set("x-ad-context", "none")
+		httpReq.Header.Set("x-client-os", "windows")
+		httpReq.Header.Set("x-client-arch", "amd64")
 		if req.IsStream {
 			httpReq.Header.Set("Accept", "text/event-stream")
 		} else {
@@ -233,15 +354,15 @@ func ForwardFreePi(w http.ResponseWriter, req *Request) error {
 		}
 	}
 
-	// 403 ads_required recovery: fire ad cycle and retry once
+	// 403 ads_required recovery: fire launch handshake and retry once
 	if resp.StatusCode == http.StatusForbidden {
 		bodyBytes, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 		bodyStr := string(bodyBytes)
 
 		if strings.Contains(bodyStr, "ads_required") {
-			log.Info("freepi", "detected ads_required (403), triggering ad impression and retrying")
-			fireFreePiAdCycle(ctx, client, token, sessionID, turnID)
+			log.Info("freepi", "detected ads_required (403), triggering ad handshake and retrying")
+			launchFreePiHandshake(ctx, client, token, sessionID)
 			resp, err = doAttempt()
 			if err != nil {
 				return fmt.Errorf("freepi retry connect after ads: %w", err)
