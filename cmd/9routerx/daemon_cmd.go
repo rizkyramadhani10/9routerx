@@ -61,6 +61,13 @@ func startDetached(cCtx *cli.Context) error {
 	if err := config.ValidateEnvFile(".env"); err != nil {
 		return err
 	}
+	// The detached child inherits this process's environment (daemon.Start uses
+	// os.Environ()), and it runs with its own working directory, so a .env read
+	// here is the only copy it gets. Export before spawning or the child boots
+	// with the guard closed while the operator's .env says otherwise.
+	if err := config.ExportEnvFile(".env"); err != nil {
+		return err
+	}
 	if err := config.LoadConfig().Validate(); err != nil {
 		return err
 	}

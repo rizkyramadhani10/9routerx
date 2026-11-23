@@ -332,6 +332,12 @@ func runServer(cCtx *cli.Context) error {
 	if err := config.ValidateEnvFile(".env"); err != nil {
 		return err
 	}
+	// ValidateEnvFile only proves the file parses. Viper keeps what it read to
+	// itself, so the guard's os.Getenv calls would still see nothing; export the
+	// keys into the process environment before the fx graph builds anything.
+	if err := config.ExportEnvFile(".env"); err != nil {
+		return err
+	}
 	if err := config.LoadConfig().Validate(); err != nil {
 		return err
 	}

@@ -78,6 +78,25 @@ func NewViperWithFile(configFile string) *viper.Viper {
 			if !errors.Is(err, os.ErrNotExist) && !os.IsNotExist(err) && !errors.As(err, &configFileNotFoundError) {
 				log.Warn("config", "read config file failed", "file", configFile, "error", err)
 			}
+		} else {
+			// Viper reads .env into its own key store but never exports it to the
+			// process environment. Code that answers a deployment question with a
+			// bare os.Getenv — the SSRF guard's ALLOW_PRIVATE_NETWORKING and
+			// ALLOW_PRIVATE_PROVIDER_URLS, ROUTER_MASTER_KEY, LOG_FILE — therefore
+			// never sees a value the operator put in .env: the file looks applied
+			// while the guard stays closed and every private provider endpoint is
+			// refused with "request to private/reserved IP blocked". Export the
+			// file's keys so .env means the same thing to Viper and to os.Getenv.
+			// Real environment variables win: a shell export still overrides.
+			for _, key := range v.AllKeys() {
+				envKey := strings.ToUpper(strings.ReplaceAll(key, ".", "_"))
+				if _, present := os.LookupEnv(envKey); present {
+					continue
+				}
+				if val := v.GetString(key); val != "" {
+					_ = os.Setenv(envKey, val)
+				}
+			}
 		}
 	}
 
@@ -282,6 +301,45 @@ func ValidateEnvFile(path string) error {
 	v.SetConfigType("env")
 	if err := v.ReadInConfig(); err != nil {
 		return fmt.Errorf("invalid config file %s: %v — fix or remove the file; while it cannot be parsed, none of its settings apply", path, err)
+	}
+	return nil
+}
+
+// ExportEnvFile copies every key in the .env at path into the process
+// environment so a bare os.Getenv sees it.
+//
+// Viper reads .env into its own key store and stops there. Any decision the
+// codebase answers with os.Getenv — the SSRF guard's ALLOW_PRIVATE_NETWORKING
+// and ALLOW_PRIVATE_PROVIDER_URLS, ROUTER_MASTER_KEY, LOG_FILE — therefore
+// ignores the file entirely, and the operator's .env looks applied while the
+// guard stays closed. That is the reported failure: a provider behind a
+// Tailscale address answered "request to private/reserved IP blocked by SSRF
+// protection" with ALLOW_PRIVATE_NETWORKING=true sitting in .env next to the
+// binary.
+//
+// Precedence matches the shell: an already-set environment variable wins, so
+// `ALLOW_PRIVATE_NETWORKING=false ./9routerx` still means what it says. A
+// missing or unparseable file is a no-op — ValidateEnvFile owns that verdict.
+func ExportEnvFile(path string) error {
+	if _, err := os.Stat(path); err != nil {
+		return nil
+	}
+	v := viper.New()
+	v.SetConfigFile(path)
+	v.SetConfigType("env")
+	if err := v.ReadInConfig(); err != nil {
+		return fmt.Errorf("export config file %s: %w", path, err)
+	}
+	for _, key := range v.AllKeys() {
+		envKey := strings.ToUpper(strings.ReplaceAll(key, ".", "_"))
+		if _, present := os.LookupEnv(envKey); present {
+			continue
+		}
+		if val := v.GetString(key); val != "" {
+			if err := os.Setenv(envKey, val); err != nil {
+				return fmt.Errorf("export config file %s: set %s: %w", path, envKey, err)
+			}
+		}
 	}
 	return nil
 }
