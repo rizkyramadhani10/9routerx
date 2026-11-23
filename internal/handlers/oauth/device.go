@@ -585,6 +585,13 @@ func (h *OAuthHandler) saveDeviceConnection(provider string, t deviceTokens) sav
 		var existing string
 		err := h.Repo.RawDB().QueryRow("SELECT data FROM providerConnections WHERE id = ?", id).Scan(&existing)
 		if err == nil && existing != "" {
+			var merged map[string]any
+			if json.Unmarshal([]byte(existing), &merged) == nil {
+				for k, v := range dataMap {
+					merged[k] = v
+				}
+				raw, _ = json.Marshal(merged)
+			}
 			_, _ = h.Repo.RawDB().Exec(
 				"UPDATE providerConnections SET name = ?, data = ?, updatedAt = ? WHERE id = ?", name, string(raw), now, id)
 		} else {
