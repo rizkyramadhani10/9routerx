@@ -202,6 +202,22 @@ var modelsListURL = map[string]string{
 	"radeon": "https://developer.amd.com.cn/radeon/api/v1/models",
 	"pollinations-direct": "https://gen.pollinations.ai/v1/models",
 	"moondream": "https://api.moondream.ai/v1/models",
+	"blockrun": "https://api.blockrun.ai/v1/models",
+	"inferbase": "https://api.inferbase.ai/v1/models",
+	"kenari": "https://kenari.id/v1/models",
+	"kiosapi": "https://api.kiosapi.id/v1/models",
+	"llmtr": "https://llmtr.com/v1/models",
+	"lucidity": "https://composite.lucidity.sh/v1/models",
+	"meldport": "https://api.meldport.com/v1/models",
+	"novai": "https://aiapi-pro.com/v1/models",
+	"silvr": "https://api.silvrai.net/v1/models",
+	"waterfall": "https://api.getwaterfall.org/v1/models",
+	"iteracompute": "https://api.iteracompute.com/v1/models",
+	"dreamprompting": "https://dreamprompting.com/api/v1/models",
+	"simplellm": "https://api.simplellm.eu/v1/models",
+	"zro": "https://zro.moonmath.ai/v1/models",
+	"clod": "https://api.clod.io/v1/models",
+	"aclide": "https://aclide.com/v1/models",
 	// AI/ML API lists every model it serves (chat, image, video, speech) in one
 	// catalogue; the dashboard keeps only the chat-completions rows
 	// (FilterAimlapiChatModels), since those are what the chat lane can route.
@@ -2721,6 +2737,54 @@ var KnownProviders = map[string]ProviderConfig{
 		BaseURL:    "https://api.daoxe.com/v1/chat/completions",
 		AuthHeader: "Authorization",
 		AuthScheme: "bearer",
+	},
+	"blockrun": {
+		BaseURL: "https://api.blockrun.ai/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"inferbase": {
+		BaseURL: "https://api.inferbase.ai/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"kenari": {
+		BaseURL: "https://kenari.id/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"kiosapi": {
+		BaseURL: "https://api.kiosapi.id/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"llmtr": {
+		BaseURL: "https://llmtr.com/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"lucidity": {
+		BaseURL: "https://composite.lucidity.sh/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"meldport": {
+		BaseURL: "https://api.meldport.com/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"novai": {
+		BaseURL: "https://aiapi-pro.com/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"silvr": {
+		BaseURL: "https://api.silvrai.net/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"waterfall": {
+		BaseURL: "https://api.getwaterfall.org/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"iteracompute": {
+		BaseURL: "https://api.iteracompute.com/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"dreamprompting": {
+		BaseURL: "https://dreamprompting.com/api/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"simplellm": {
+		BaseURL: "https://api.simplellm.eu/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"zro": {
+		BaseURL: "https://zro.moonmath.ai/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"clod": {
+		BaseURL: "https://api.clod.io/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"aclide": {
+		BaseURL: "https://aclide.com/v1/responses", AuthHeader: "Authorization", AuthScheme: "bearer",
 	},
 	// Free-tier providers ported from FreeLLMAPI (batch 1). OpenAI-compatible
 	// chat lanes unless noted; puter uses a native /drivers/call protocol and
