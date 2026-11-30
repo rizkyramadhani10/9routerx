@@ -197,6 +197,11 @@ var modelsListURL = map[string]string{
 	// MartLLM publishes its catalogue on the standard OpenAI /v1/models shape
 	// without a key, so Check Latest Models works before a key is pasted.
 	"martllm": "https://api.martllm.com/v1/models",
+	"cheapllm": "https://cheapllm.shop/v1/models",
+	"powertokens": "https://api.powertokens.ai/v1/models",
+	"radeon": "https://developer.amd.com.cn/radeon/api/v1/models",
+	"pollinations-direct": "https://gen.pollinations.ai/v1/models",
+	"moondream": "https://api.moondream.ai/v1/models",
 	// AI/ML API lists every model it serves (chat, image, video, speech) in one
 	// catalogue; the dashboard keeps only the chat-completions rows
 	// (FilterAimlapiChatModels), since those are what the chat lane can route.
@@ -2716,6 +2721,27 @@ var KnownProviders = map[string]ProviderConfig{
 		BaseURL:    "https://api.daoxe.com/v1/chat/completions",
 		AuthHeader: "Authorization",
 		AuthScheme: "bearer",
+	},
+	// Free-tier providers ported from FreeLLMAPI (batch 1). OpenAI-compatible
+	// chat lanes unless noted; puter uses a native /drivers/call protocol and
+	// stays hidden until a dedicated executor exists.
+	"cheapllm": {
+		BaseURL: "https://cheapllm.shop/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"powertokens": {
+		BaseURL: "https://api.powertokens.ai/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"radeon": {
+		BaseURL: "https://developer.amd.com.cn/radeon/api/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"pollinations-direct": {
+		BaseURL: "https://gen.pollinations.ai/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"moondream": {
+		BaseURL: "https://api.moondream.ai/v1/chat/completions", AuthHeader: "Authorization", AuthScheme: "bearer",
+	},
+	"puter": {
+		BaseURL: "https://api.puter.com/drivers/call", AuthHeader: "Authorization", AuthScheme: "bearer",
 	},
 	"bazaarlink": {
 		BaseURL:    "https://bazaarlink.ai/api/v1/chat/completions",
