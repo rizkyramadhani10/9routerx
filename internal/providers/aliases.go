@@ -219,6 +219,12 @@ var ProviderAliasMap = map[string]string{
 	"zd":       "zed",
 	"atmo":     "atmorouter",
 	"rc":       "runcrate",
+	"jb":       "jetbrains",
+	"grazie":   "jetbrains",
+	"junie":    "jetbrains",
+	"ac":       "atlascloud",
+	"la":       "lightning",
+	"nr":       "nararoute",
 	"hc":       "hcnsec",
 
 	// Lane names other routers publish as separate providers that this

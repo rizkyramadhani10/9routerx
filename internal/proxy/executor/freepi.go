@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	freePiClientVersion = "0.6.25"
+	freePiClientVersion = "0.6.28"
 	freePiAdsInterval   = 60 * time.Second
 	freePiLaunchTTL     = 55 * time.Minute
 	freePiChatURL       = "https://api.freepi.ai/v1/chat/completions"
@@ -391,7 +391,28 @@ func ForwardFreePi(w http.ResponseWriter, req *Request) error {
 	if req.IsStream {
 		flusher, _ := w.(http.Flusher)
 		buf := make([]byte, 4096)
+		watchdog := time.NewTimer(60 * time.Second)
+		defer watchdog.Stop()
+
+		doneChan := make(chan struct{})
+		go func() {
+			select {
+			case <-ctx.Done():
+				_ = resp.Body.Close()
+			case <-doneChan:
+			}
+		}()
+		defer close(doneChan)
+
 		for {
+			if !watchdog.Stop() {
+				select {
+				case <-watchdog.C:
+				default:
+				}
+			}
+			watchdog.Reset(60 * time.Second)
+
 			n, rErr := resp.Body.Read(buf)
 			if n > 0 {
 				_, _ = w.Write(buf[:n])
