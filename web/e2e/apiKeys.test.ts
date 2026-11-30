@@ -106,7 +106,7 @@ describe('a key whose secret is stored hashed', () => {
     // UI-1: a hashed key has no revealable secret. The disabled eye/copy
     // buttons are gone: a permanent hint explains why instead of reading as
     // broken controls.
-    await expect(row.getByText('stored hashed - rotate to copy')).toBeVisible()
+    expect(await row.getByText('stored hashed - rotate to copy').isVisible()).toBe(true)
     expect(await row.getByRole('button', { name: `Copy key ${key}` }).count()).toBe(0)
     expect(await row.getByRole('button', { name: `Key ${key} cannot be revealed` }).count()).toBe(0)
   })
