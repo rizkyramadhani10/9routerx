@@ -30,8 +30,13 @@ var webCookieBrandExpectations = map[string]struct {
 	"gemini-web":     {mustContain: "Gemini"},
 	"deepseek-web":   {mustContain: "DeepSeek"},
 	"claude-web":     {mustContain: "Claude"},
-	"chatgpt-web":    {mustContain: "ChatGPT"},
+	"copilot-web":    {mustContain: "Copilot"},
+	"yuanbao-web":    {mustContain: "Yuanbao"},
+	"zai-web":        {mustContain: "Z.ai"},
+	"notion-web":     {mustContain: "Notion"},
 	"arena-ai":       {mustContain: "Arena"},
+	"uc-web":         {mustContain: "UC"},
+	"chatgpt-web":    {mustContain: "ChatGPT"},
 	"kimi-web":       {mustContain: "Kimi"},
 }
 

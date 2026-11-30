@@ -1086,10 +1086,59 @@ export interface RequireLoginResponse {
 export interface LoginResponse {
   success: boolean
   mustChangePassword?: boolean
+  totpRequired?: boolean
   error?: string
   retryAfter?: number
   resetHint?: string
   remainingBeforeLock?: number
+}
+
+async function postLogin(
+  path: string,
+  body: { password: string; newPassword?: string; code?: string },
+): Promise<LoginResponse> {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (res.ok) {
+    const data = await res.json()
+    // The server sets the httpOnly auth_token cookie; this flag only drives
+    // the client-side gate (isAuthenticated) since JS cannot read it.
+    sessionStorage.setItem('9routerx_auth', 'true')
+    localStorage.setItem('9routerx_auth', 'true')
+    return {
+      success: true,
+      mustChangePassword: !!data.mustChangePassword,
+      totpRequired: data.totpRequired === true,
+    }
+  }
+  let errText = 'Invalid password'
+  let retryAfter: number | undefined
+  let resetHint: string | undefined
+  let remainingBeforeLock: number | undefined
+  let mustChangePassword = false
+  try {
+    const errJson = await res.json()
+    errText = errJson.error?.message || errJson.error || errJson.message || errText
+    if (typeof errJson.retryAfter === 'number') retryAfter = errJson.retryAfter
+    else if (typeof errJson.retryAfter === 'string') retryAfter = Number(errJson.retryAfter) || undefined
+    if (typeof errJson.resetHint === 'string') resetHint = errJson.resetHint
+    if (typeof errJson.remainingBeforeLock === 'number') remainingBeforeLock = errJson.remainingBeforeLock
+    if (errJson.mustChangePassword === true) mustChangePassword = true
+  } catch {
+    // The error body is not guaranteed to be JSON (proxy error pages,
+    // empty bodies); errText already carries the raw text for those.
+  }
+  const err = new Error(errText) as Error &
+    Pick<LoginResponse, 'retryAfter' | 'resetHint' | 'remainingBeforeLock' | 'mustChangePassword' | 'totpRequired'>
+  err.retryAfter = retryAfter
+  err.resetHint = resetHint
+  err.remainingBeforeLock = remainingBeforeLock
+  err.mustChangePassword = mustChangePassword
+  err.totpRequired = false
+  throw err
 }
 
 export interface SemanticCacheStats {
@@ -2157,7 +2206,7 @@ export const api = {
    * for a plain LLM model.
    */
   testModel: (model: string, kind?: string) =>
-    request<{ ok: boolean; error?: string; note?: string; latencyMs?: number; status?: number; blocked?: boolean; resetAt?: string }>('/api/models/test', {
+    request<{ ok: boolean; error?: string; note?: string; latencyMs?: number; status?: number; blocked?: boolean; resetAt?: string; connectionId?: string }>('/api/models/test', {
       method: 'POST',
       body: JSON.stringify({ model, kind }),
     }),
@@ -2380,6 +2429,22 @@ export const api = {
       `/api/oauth/codex/poll-status?state=${encodeURIComponent(state)}`
     ),
   codexStopProxy: () => request<{ success: boolean }>('/api/oauth/codex/stop-proxy'),
+  openferenceStartProxy: (params: { appPort: string; state: string; codeVerifier: string; redirectUri: string }) => {
+    const q = new URLSearchParams({ app_port: params.appPort, state: params.state, code_verifier: params.codeVerifier, redirect_uri: params.redirectUri })
+    return request<{ success: boolean; reason?: string }>(`/api/oauth/openference/start-proxy?${q.toString()}`)
+  },
+  openferencePollStatus: (state: string) =>
+    request<{ status: string; connectionId?: string; error?: string }>(`/api/oauth/openference/poll-status?state=${encodeURIComponent(state)}`),
+  openferenceStopProxy: () => request<{ success: boolean }>('/api/oauth/openference/stop-proxy'),
+  devinAuthorize: () => request<{ url: string; state: string; codeVerifier: string; redirectUri: string }>('/api/oauth/devin-desktop/authorize'),
+  devinImport: (token: string, name?: string) => request<{ status: string; connectionId: string }>('/api/oauth/devin-desktop/import', { method: 'POST', body: JSON.stringify({ token, name }) }),
+  devinExchange: (code: string, state: string, codeVerifier: string) => request<{ status: string; connectionId: string }>('/api/oauth/devin-desktop/exchange', { method: 'POST', body: JSON.stringify({ code, state, codeVerifier }) }),
+  devinStartProxy: (params: { appPort: string; state: string; codeVerifier: string; redirectUri: string }) => {
+    const q = new URLSearchParams({ app_port: params.appPort, state: params.state, code_verifier: params.codeVerifier, redirect_uri: params.redirectUri })
+    return request<{ success: boolean; reason?: string }>(`/api/oauth/devin-desktop/start-proxy?${q.toString()}`)
+  },
+  devinPollStatus: (state: string) => request<{ status: string; error?: string }>(`/api/oauth/devin-desktop/poll-status?state=${encodeURIComponent(state)}`),
+  devinStopProxy: (state: string) => request<{ success: boolean }>(`/api/oauth/devin-desktop/stop-proxy?state=${encodeURIComponent(state)}`),
   authcodeAuthorize: (provider: string, redirectUri?: string) => {
     const q = new URLSearchParams({ provider })
     if (redirectUri) q.set('redirect_uri', redirectUri)
@@ -2401,7 +2466,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  deviceStart: (provider: string, opts?: { region?: string; startUrl?: string; authMethod?: string }) =>
+  deviceStart: (provider: string, opts?: { region?: string; startUrl?: string; authMethod?: string; gheUrl?: string }) =>
     request<{ device_code: string; user_code: string; verification_uri: string; verification_uri_complete: string; expires_in: number; interval: number; session: Record<string, unknown> }>(
       '/api/oauth/device/start',
       { method: 'POST', body: JSON.stringify({ provider, ...opts }) }
@@ -2813,45 +2878,14 @@ export const api = {
     } catch {}
     return { requireLogin: false }
   },
-  login: async (password: string, newPassword?: string): Promise<LoginResponse> => {
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password, ...(newPassword ? { newPassword } : {}) }),
-    })
-    if (res.ok) {
-      const data = await res.json()
-      // The server sets the httpOnly auth_token cookie; this flag only drives
-      // the client-side gate (isAuthenticated) since JS cannot read it.
-      sessionStorage.setItem('9routerx_auth', 'true')
-      localStorage.setItem('9routerx_auth', 'true')
-      return { success: true, mustChangePassword: !!data.mustChangePassword }
-    }
-    let errText = 'Invalid password'
-    let retryAfter: number | undefined
-    let resetHint: string | undefined
-    let remainingBeforeLock: number | undefined
-    let mustChangePassword = false
-    try {
-      const errJson = await res.json()
-      errText = errJson.error?.message || errJson.error || errJson.message || errText
-      if (typeof errJson.retryAfter === 'number') retryAfter = errJson.retryAfter
-      else if (typeof errJson.retryAfter === 'string') retryAfter = Number(errJson.retryAfter) || undefined
-      if (typeof errJson.resetHint === 'string') resetHint = errJson.resetHint
-      if (typeof errJson.remainingBeforeLock === 'number') remainingBeforeLock = errJson.remainingBeforeLock
-      if (errJson.mustChangePassword === true) mustChangePassword = true
-    } catch {
-      // The error body is not guaranteed to be JSON (proxy error pages,
-      // empty bodies); errText already carries the raw text for those.
-    }
-    const err = new Error(errText) as Error &
-      Pick<LoginResponse, 'retryAfter' | 'resetHint' | 'remainingBeforeLock' | 'mustChangePassword'>
-    err.retryAfter = retryAfter
-    err.resetHint = resetHint
-    err.remainingBeforeLock = remainingBeforeLock
-    err.mustChangePassword = mustChangePassword
-    throw err
-  },
+  login: async (password: string, newPassword?: string): Promise<LoginResponse> =>
+    postLogin('/api/auth/login', { password, ...(newPassword ? { newPassword } : {}) }),
+  loginTotp: async (password: string, code: string, newPassword?: string): Promise<LoginResponse> =>
+    postLogin('/api/auth/login/totp', {
+      password,
+      code,
+      ...(newPassword ? { newPassword } : {}),
+    }),
     // Cache Analytics
     /**
      * `period` bounds the totals, the breakdowns and the hourly trend together.

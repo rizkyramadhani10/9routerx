@@ -196,6 +196,25 @@ describe('providers & media separation', () => {
     assert.strictEqual(Boolean(p.modelsFetcher), true)
   })
 
+  it('wires the aimlapi provider end-to-end', () => {
+    const p = PROVIDER_CATALOG.find((e) => e.id === 'aimlapi')
+    assert.ok(p, 'aimlapi missing from the dashboard catalog')
+    assert.strictEqual(p.name, 'AI/ML API')
+    assert.strictEqual(p.category, 'apikey')
+    assert.ok(isChatProvider(p))
+    assert.ok(getModelsByProviderId('aimlapi').some((m) => m.id === 'openai/gpt-5.4-mini'))
+  })
+
+  it('wires the martllm provider end-to-end', () => {
+    const p = PROVIDER_CATALOG.find((e) => e.id === 'martllm')
+    assert.ok(p, 'martllm missing from the dashboard catalog')
+    assert.strictEqual(p.name, 'MartLLM')
+    assert.strictEqual(p.category, 'apikey')
+    assert.ok(isChatProvider(p))
+    assert.strictEqual(getModelsByProviderId('martllm').length, 11)
+    assert.strictEqual(Boolean(p.modelsFetcher), true)
+  })
+
   it('resolves every provider alias to a catalog with an entry', () => {
     // A dashboard id resolves two ways: directly (the catalog carries the id or
     // an alias equal to it), or through the wire alias in PROVIDER_ID_TO_ALIAS —
@@ -218,7 +237,7 @@ describe('providers & media separation', () => {
     // without an asset under web/public/providers is a 404 on every surface
     // that draws it. Only the alias table may point at another provider's file.
     const assets = new Set(readdirSync(join(import.meta.dir, '../../public/providers')))
-    const shared = new Set(['zai-search', 'zcode'])
+    const shared = new Set(['zai-search', 'zcode', 'ghe-copilot', 'moonshot'])
     const missing = PROVIDER_CATALOG.filter(
       (p) => !shared.has(p.id) && !assets.has(`${p.id}.png`) && !assets.has(`${p.id}.svg`)
     ).map((p) => p.id)
