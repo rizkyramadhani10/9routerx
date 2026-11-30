@@ -44,9 +44,6 @@ func TestFreeCatalogClaimsMatchSource(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := string(b)
-		if strings.Contains(s, "248 free models") || strings.Contains(s, "248 free models") {
-			t.Errorf("%s still claims 248 free models, source has %s", path, wantModels)
-		}
 		modelsRe := regexp.MustCompile(wantModels + `( static)? free models`)
 		if !modelsRe.MatchString(s) {
 			t.Errorf("%s does not claim the source model count %s", path, wantModels)

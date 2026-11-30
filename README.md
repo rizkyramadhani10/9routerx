@@ -279,25 +279,25 @@ full gallery — with per-page commentary — lives on the wiki's
 <table align="center">
 <tbody>
 <tr>
-<td align="center" width="150"><img src="docs/cli-logos/claude.png" width="60" alt="Claude Code"/><br/><b>Claude Code</b></td>
-<td align="center" width="150"><img src="docs/cli-logos/codex.png" width="60" alt="OpenAI Codex CLI"/><br/><b>OpenAI Codex CLI</b></td>
-<td align="center" width="150"><img src="docs/cli-logos/opencode.png" width="60" alt="OpenCode"/><br/><b>OpenCode</b></td>
-<td align="center" width="150"><img src="docs/cli-logos/cursor.png" width="60" alt="Cursor"/><br/><b>Cursor</b></td>
+<td align="center" width="150"><img src="docs/cli-logos/claude.png" width="60" height="60" alt="Claude Code"/><br/><b>Claude Code</b></td>
+<td align="center" width="150"><img src="docs/cli-logos/codex.png" width="60" height="60" alt="OpenAI Codex CLI"/><br/><b>OpenAI Codex CLI</b></td>
+<td align="center" width="150"><img src="docs/cli-logos/opencode.png" width="60" height="60" alt="OpenCode"/><br/><b>OpenCode</b></td>
+<td align="center" width="150"><img src="docs/cli-logos/cursor.png" width="60" height="60" alt="Cursor"/><br/><b>Cursor</b></td>
 </tr>
 <tr>
-<td align="center" width="150"><img src="docs/cli-logos/antigravity.png" width="60" alt="Antigravity"/><br/><b>Antigravity</b></td>
-<td align="center" width="150"><img src="docs/cli-logos/gemini.png" width="60" alt="Gemini CLI"/><br/><b>Gemini CLI</b></td>
-<td align="center" width="150"><img src="docs/cli-logos/cline.png" width="60" alt="Cline"/><br/><b>Cline</b></td>
-<td align="center" width="150"><img src="docs/cli-logos/roo.png" width="60" alt="Roo Code"/><br/><b>Roo Code</b></td>
+<td align="center" width="150"><img src="docs/cli-logos/antigravity.png" width="60" height="60" alt="Antigravity"/><br/><b>Antigravity</b></td>
+<td align="center" width="150"><img src="docs/cli-logos/gemini.png" width="60" height="60" alt="Gemini CLI"/><br/><b>Gemini CLI</b></td>
+<td align="center" width="150"><img src="docs/cli-logos/cline.png" width="60" height="60" alt="Cline"/><br/><b>Cline</b></td>
+<td align="center" width="150"><img src="docs/cli-logos/roo.png" width="60" height="60" alt="Roo Code"/><br/><b>Roo Code</b></td>
 </tr>
 <tr>
-<td align="center" width="150"><img src="docs/cli-logos/openclaw.png" width="60" alt="OpenClaw"/><br/><b>OpenClaw</b></td>
-<td align="center" width="150"><img src="docs/cli-logos/droid.png" width="60" alt="Droid"/><br/><b>Droid</b></td>
-<td align="center" width="150"><img src="docs/cli-logos/continue.png" width="60" alt="Continue"/><br/><b>Continue</b></td>
-<td align="center" width="150"><img src="docs/cli-logos/amp.png" width="60" alt="Amp"/><br/><b>Amp</b></td>
+<td align="center" width="150"><img src="docs/cli-logos/openclaw.png" width="60" height="60" alt="OpenClaw"/><br/><b>OpenClaw</b></td>
+<td align="center" width="150"><img src="docs/cli-logos/droid.png" width="60" height="60" alt="Droid"/><br/><b>Droid</b></td>
+<td align="center" width="150"><img src="docs/cli-logos/continue.png" width="60" height="60" alt="Continue"/><br/><b>Continue</b></td>
+<td align="center" width="150"><img src="docs/cli-logos/amp.png" width="60" height="60" alt="Amp"/><br/><b>Amp</b></td>
 </tr>
 <tr>
-<td align="center" width="150"><img src="docs/cli-logos/amazon-q.png" width="60" alt="Amazon Q"/><br/><b>Amazon Q</b></td>
+<td align="center" width="150"><img src="docs/cli-logos/amazon-q.png" width="60" height="60" alt="Amazon Q"/><br/><b>Amazon Q</b></td>
 </tr>
 </tbody>
 </table>
