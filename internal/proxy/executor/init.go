@@ -359,4 +359,8 @@ func RegisterAll() {
 	Register("deeprelay", func() Executor { return ForwardOpenAI })
 	Register("opendesign-go", func() Executor { return ForwardOpenAI })
 	Register("qwencloud", func() Executor { return ForwardOpenAI })
+	Register("x5lab", func() Executor { return ForwardOpenAI })
+	Register("maxai", func() Executor { return ForwardOpenAI })
+	Register("chat-oripe", func() Executor { return ForwardOpenAI })
+	Register("meta-llama", func() Executor { return ForwardOpenAI })
 }
