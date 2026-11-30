@@ -348,4 +348,12 @@ func RegisterAll() {
 	Register("simplellm", func() Executor { return ForwardOpenAI })
 	Register("zro", func() Executor { return ForwardOpenAI })
 	Register("clod", func() Executor { return ForwardOpenAI })
+	Register("gizmo", func() Executor { return ForwardOpenAI })
+	Register("nabh", func() Executor { return ForwardOpenAI })
+	Register("nutrient", func() Executor { return ForwardOpenAI })
+	Register("experiential", func() Executor { return ForwardOpenAI })
+	Register("septor", func() Executor { return ForwardOpenAI })
+	Register("apinex", func() Executor { return ForwardOpenAI })
+	Register("blaze", func() Executor { return ForwardOpenAI })
+	Register("plugsky", func() Executor { return ForwardOpenAI })
 }
