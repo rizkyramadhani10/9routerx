@@ -356,4 +356,7 @@ func RegisterAll() {
 	Register("apinex", func() Executor { return ForwardOpenAI })
 	Register("blaze", func() Executor { return ForwardOpenAI })
 	Register("plugsky", func() Executor { return ForwardOpenAI })
+	Register("deeprelay", func() Executor { return ForwardOpenAI })
+	Register("opendesign-go", func() Executor { return ForwardOpenAI })
+	Register("qwencloud", func() Executor { return ForwardOpenAI })
 }
