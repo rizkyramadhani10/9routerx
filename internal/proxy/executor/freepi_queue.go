@@ -20,11 +20,16 @@ var ErrFreepiQueueTimeout = errors.New("freepi: queue slot wait timed out")
 type freepiTokenQueue struct {
 	mu      sync.Mutex
 	slots   map[string]chan struct{}
+	inUse   map[string]int
 	waitMax time.Duration
 }
 
 func newFreepiTokenQueue(waitMax time.Duration) *freepiTokenQueue {
-	return &freepiTokenQueue{slots: make(map[string]chan struct{}), waitMax: waitMax}
+	return &freepiTokenQueue{
+		slots:   make(map[string]chan struct{}),
+		inUse:   make(map[string]int),
+		waitMax: waitMax,
+	}
 }
 
 func (q *freepiTokenQueue) slot(token string) chan struct{} {
@@ -47,8 +52,18 @@ func (q *freepiTokenQueue) Acquire(ctx context.Context, token string) (func(), e
 	defer timer.Stop()
 	select {
 	case <-s:
+		q.mu.Lock()
+		q.inUse[token]++
+		q.mu.Unlock()
 		var once sync.Once
-		return func() { once.Do(func() { s <- struct{}{} }) }, nil
+		return func() {
+			once.Do(func() {
+				s <- struct{}{}
+				q.mu.Lock()
+				q.inUse[token]--
+				q.mu.Unlock()
+			})
+		}, nil
 	case <-timer.C:
 		return nil, ErrFreepiQueueTimeout
 	case <-ctx.Done():
@@ -62,8 +77,19 @@ func (q *freepiTokenQueue) sweep(live map[string]bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	for token := range q.slots {
-		if !live[token] {
+		if q.inUse[token] > 0 || live[token] {
+			continue
+		}
+		// A buffered permit means nobody holds the slot. Drop the entry only
+		// then: a future Acquire creates a fresh channel, and no in-flight
+		// request can be split across two channels.
+		select {
+		case <-q.slots[token]:
 			delete(q.slots, token)
+			delete(q.inUse, token)
+		default:
+			// Slot is held by a waiter that has not yet incremented inUse;
+			// leave it alone.
 		}
 	}
 }

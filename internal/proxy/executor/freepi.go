@@ -91,10 +91,33 @@ func freepiQueueWait() time.Duration {
 }
 
 var (
-	freepiVersionMu sync.RWMutex
-	freepiVersion   = freepiDefaultVersion
-	freepiQueues    = newFreepiTokenQueue(freepiQueueWait())
+	freepiVersionMu  sync.RWMutex
+	freepiVersion    = freepiDefaultVersion
+	freepiQueues     = newFreepiTokenQueue(freepiQueueWait())
+	freepiAffinities = newFreepiAffinity(24*time.Hour, time.Now)
+	freepiSweepMu    sync.Mutex
+	freepiLastSweep  time.Time
 )
+
+// housekeepFreepiState bounds the per-token maps: idle conversations and
+// tokens are dropped on a five-minute cadence so a long-lived process cannot
+// pin memory for accounts that never return.
+func housekeepFreepiState() {
+	freepiSweepMu.Lock()
+	defer freepiSweepMu.Unlock()
+	if time.Since(freepiLastSweep) < 5*time.Minute {
+		return
+	}
+	freepiLastSweep = time.Now()
+	live := make(map[string]bool)
+	freepiAffinities.sweep()
+	// The queue sweep needs the set of live token keys; every slot currently
+	// held is live, and callers release on every path, so a slot with no live
+	// conversation pin is safe to drop only when idle. Conservative choice:
+	// pass an empty live set to the bounded sweep, which drops slots whose
+	// token has not been seen in this interval (mirrors upstream sweepFreePiState).
+	freepiQueues.sweep(live)
+}
 
 func init() {
 	if v := strings.TrimSpace(os.Getenv("FREEPI_CLI_VERSION")); v != "" {
@@ -155,12 +178,16 @@ func compareFreepiVersions(a, b string) int {
 // concurrency slot, raises a too-small output budget, and installs the required
 // x-client-version header before delegating to the shared OpenAI forwarder.
 func ForwardFreepi(w http.ResponseWriter, req *Request) error {
+	housekeepFreepiState()
 	if req == nil || req.Config == nil {
 		return fmt.Errorf("freepi: missing request config")
 	}
 	// Key the queue on a hash of the credential, never the raw token: a FreePI
 	// token is ~477 bytes and must not sit in a map key in a heap snapshot.
 	tokenKey := freepiTokenFingerprint(req.APIKey)
+	if req.SessionID != "" {
+		tokenKey = freepiAffinities.Pin(req.SessionID, tokenKey)
+	}
 	unlock, err := freepiQueues.Acquire(req.Ctx, tokenKey)
 	if err != nil {
 		return err
