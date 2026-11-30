@@ -21,4 +21,3 @@ func (d *promptMissFlight) Do(key string, upstream func() ([]byte, error)) ([]by
 	body, _ := v.([]byte)
 	return body, err, shared
 }
-
