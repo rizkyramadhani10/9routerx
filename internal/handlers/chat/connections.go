@@ -683,6 +683,7 @@ func (h *ChatHandler) GetProviderConfig(provider string, connData *ConnectionDat
 }
 
 func (h *ChatHandler) getProviderConfig(provider string, connData *ConnectionData) (*providers.ProviderConfig, error) {
+	provider = providers.ResolveAlias(provider)
 	var baseCfg *providers.ProviderConfig
 
 	if connData != nil && connData.BaseURL != "" {

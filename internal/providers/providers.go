@@ -2961,6 +2961,49 @@ var KnownProviders = map[string]ProviderConfig{
 		AuthHeader: "Authorization",
 		AuthScheme: "bearer",
 	},
+	"freepi": {
+		BaseURL:    "https://api.freepi.ai/v1/chat/completions",
+		UsageURL:   "https://api.freepi.ai/me/stats",
+		AuthHeader: "Authorization",
+		AuthScheme: "bearer",
+		StaticHeaders: map[string]string{
+			"x-client-version": "0.6.28",
+		},
+	},
+	"koma-free": {
+		BaseURL: "https://koma.run/api/v1/koma-free/chat/completions",
+		NoAuth:  true,
+	},
+	"notrack": {
+		BaseURL: "https://notrack.ai/api/dispatch",
+		NoAuth:  true,
+	},
+	"jetbrains": {
+		BaseURL:    "https://api.jetbrains.ai/user/v5/llm/openai/v1/chat/completions",
+		AuthHeader: "Grazie-Authenticate-JWT",
+		AuthScheme: "raw",
+		StaticHeaders: map[string]string{
+			"Grazie-Agent":             "{\"name\":\"Pulse\",\"version\":\"1\"}",
+			"X-Forced-License-Free":    "2",
+			"X-Accept-EAP-License":     "false",
+			"X-Accept-Release-License": "false",
+		},
+	},
+	"atlascloud": {
+		BaseURL:    "https://api.atlascloud.ai/v1/chat/completions",
+		AuthHeader: "Authorization",
+		AuthScheme: "bearer",
+	},
+	"lightning": {
+		BaseURL:    "https://lightning.ai/api/v1/chat/completions",
+		AuthHeader: "Authorization",
+		AuthScheme: "bearer",
+	},
+	"nararoute": {
+		BaseURL:    "https://router.bynara.id/v1/chat/completions",
+		AuthHeader: "Authorization",
+		AuthScheme: "bearer",
+	},
 }
 
 // RetryableStatusCodes are HTTP status codes that trigger account fallback.
