@@ -912,7 +912,6 @@ var KnownProviders = map[string]ProviderConfig{
 		BaseURL:        "https://api.venice.ai/api/v1/chat/completions",
 		AuthHeader:     "Authorization",
 		AuthScheme:     "bearer",
-		NoAuth:         true,
 		ThinkingFormat: "openai",
 	},
 	"vercel-ai-gateway": {
@@ -2959,53 +2958,6 @@ var KnownProviders = map[string]ProviderConfig{
 	},
 	"runcrate": {
 		BaseURL:    "https://api.runcrate.ai/v1/chat/completions",
-		AuthHeader: "Authorization",
-		AuthScheme: "bearer",
-	},
-	"deepai": {
-		BaseURL:    "https://api.deepai.org",
-		NoAuth:     true,
-		AuthScheme: "raw",
-	},
-	"freepi": {
-		BaseURL:    "https://api.freepi.ai/v1/chat/completions",
-		UsageURL:   "https://api.freepi.ai/me/stats",
-		AuthHeader: "Authorization",
-		AuthScheme: "bearer",
-		StaticHeaders: map[string]string{
-			"x-client-version": "0.6.25",
-		},
-	},
-	"koma-free": {
-		BaseURL: "https://koma.run/api/v1/koma-free/chat/completions",
-		NoAuth:  true,
-	},
-	"notrack": {
-		BaseURL: "https://notrack.ai/api/dispatch",
-		NoAuth:  true,
-	},
-	"ovh": {
-		BaseURL: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions",
-		NoAuth:  true,
-	},
-	"llmtr": {
-		BaseURL:        "https://llmtr.com/v1/chat/completions",
-		AuthHeader:     "Authorization",
-		AuthScheme:     "bearer",
-		ThinkingFormat: "llmtr",
-	},
-	"river": {
-		BaseURL:    "https://api.river.ai/v1/chat/completions",
-		AuthHeader: "Authorization",
-		AuthScheme: "bearer",
-	},
-	"arena-ai": {
-		BaseURL:    "https://arena.ai/nextjs-api",
-		AuthHeader: "cookie",
-		AuthScheme: "raw",
-	},
-	"kimi-web": {
-		BaseURL:    "https://www.kimi.ai",
 		AuthHeader: "Authorization",
 		AuthScheme: "bearer",
 	},

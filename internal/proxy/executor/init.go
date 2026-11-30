@@ -366,7 +366,6 @@ func RegisterAll() {
 	Register("meta-llama", func() Executor { return ForwardOpenAI })
 
 	// Custom local executors:
-	Register("deepai", func() Executor { return ForwardDeepAI })
 	Register("freepi", func() Executor { return ForwardFreePi })
 	Register("venice", func() Executor { return ForwardVenice })
 	Register("koma-free", func() Executor { return ForwardKomaFree })
