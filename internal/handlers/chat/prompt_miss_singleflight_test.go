@@ -4,8 +4,8 @@ package chat
 import (
 	"sync"
 	"sync/atomic"
-	"time"
 	"testing"
+	"time"
 )
 
 // TestPromptCacheMissSingleflight proves ten concurrent identical misses

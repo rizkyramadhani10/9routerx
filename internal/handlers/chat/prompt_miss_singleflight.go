@@ -22,4 +22,3 @@ func (d *promptMissFlight) Do(key string, upstream func() ([]byte, error)) ([]by
 	return body, err, shared
 }
 
-var promptCacheMisses promptMissFlight
