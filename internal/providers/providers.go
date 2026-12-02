@@ -2982,15 +2982,6 @@ var KnownProviders = map[string]ProviderConfig{
 		AuthHeader: "Authorization",
 		AuthScheme: "bearer",
 	},
-	"freepi": {
-		BaseURL:    "https://api.freepi.ai/v1/chat/completions",
-		UsageURL:   "https://api.freepi.ai/me/stats",
-		AuthHeader: "Authorization",
-		AuthScheme: "bearer",
-		StaticHeaders: map[string]string{
-			"x-client-version": "0.6.28",
-		},
-	},
 	"koma-free": {
 		BaseURL: "https://koma.run/api/v1/koma-free/chat/completions",
 		NoAuth:  true,

@@ -296,8 +296,6 @@ var ProviderAliasMap = map[string]string{
 
 	// Custom / local aliases preserved:
 	"deepai-free":    "deepai",
-	"fp":             "freepi",
-	"free-pi":        "freepi",
 	"lt":             "llmtr",
 	"chatgpt-cookie": "chatgpt-web",
 	"kweb":           "kimi-web",

@@ -15,6 +15,7 @@ import (
 	json "encoding/json/v2"
 
 	"9routerx/proxy/internal/log"
+	"github.com/google/uuid"
 )
 
 const (
@@ -250,7 +251,7 @@ func formatVenicePayload(model string, bodyBytes []byte) ([]byte, string, bool, 
 	}
 
 	payload := map[string]any{
-		"requestId":   randomUUID(),
+		"requestId":   uuid.NewString(),
 		"modelId":     rawModel,
 		"prompt":      prompt,
 		"temperature": 0.7,

@@ -5161,28 +5161,6 @@ var ProviderRegistry = map[string]ProviderMeta{
 		ServiceKinds: []string{"embedding"},
 		Website:      "https://github.com/ggml-org/llama.cpp",
 	},
-	"freepi": {
-		ID:          "freepi",
-		Name:        "FreePI",
-		Alias:       "fp",
-		Category:    CategoryOAuth,
-		AuthType:    "oauth",
-		Color:       "#3B82F6",
-		Icon:        "auto_awesome",
-		Priority:    85,
-		Description: "FreePI unified platform with free high-speed models and ad-supported access.",
-		Website:     "https://freepi.ai",
-		Usage:       true,
-		AuthModes:   []string{"oauth", "apikey"},
-		ModelsFetcher: &Fetcher{
-			URL:  "https://api.freepi.ai/client-version",
-			Type: "freepi",
-		},
-		Notice: &Notice{
-			SignupURL: "https://freepi.ai",
-			Text:      "Free models include DeepSeek V4.1 Flash, Particle-1, GLM 5.3 Flash.",
-		},
-	},
 	"koma-free": {
 		ID:          "koma-free",
 		Name:        "Koma Free (Unlimited)",

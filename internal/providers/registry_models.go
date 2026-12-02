@@ -477,7 +477,6 @@ var ProviderModels = map[string][]string{
 	"lightning":            {"lightning-ai/llama-3.3-70b", "deepseek-ai/deepseek-r1"},
 	"nararoute":            {"meta-llama/llama-3.3-70b-instruct"},
 	"dai":                  {"standard", "fast", "smart", "genius", "creativity", "deepseek-v4.1-flash", "deepseek-v4-flash"},
-	"freepi":               {"particle", "deepseek-v4.1-flash", "glm-5.3-flash", "deepseek-v4-flash", "deepseek-v4-pro", "deepseek-v4.1-flash-1017-ultrafast", "gemini-4-carbon", "gemini-4-hydrogen"},
 	"fp":                   {"particle", "deepseek-v4.1-flash", "glm-5.3-flash", "deepseek-v4-flash", "deepseek-v4-pro", "deepseek-v4.1-flash-1017-ultrafast", "gemini-4-carbon", "gemini-4-hydrogen"},
 	"koma-free":            {"koma/apple"},
 	"koma":                 {"koma/apple"},
