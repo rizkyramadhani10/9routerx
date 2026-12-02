@@ -476,6 +476,7 @@ func SetupDashboardRoutes(r chi.Router, repo *db.Repo, chatH *chat.ChatHandler) 
 	r.Post("/api/tunnel/enable", dashH.HandleTunnelEnable)
 	r.Post("/api/tunnel/disable", dashH.HandleTunnelDisable)
 	r.Get("/api/tunnel/tailscale-check", dashH.HandleTailscaleCheck)
+	r.Post("/api/tunnel/tailscale-install", dashH.HandleTailscaleInstall)
 	r.Post("/api/tunnel/tailscale-enable", dashH.HandleTailscaleEnable)
 	r.Post("/api/tunnel/tailscale-disable", dashH.HandleTailscaleDisable)
 
@@ -793,6 +794,7 @@ func SetupServerRouter(r chi.Router, repo *db.Repo, ts *TokenSaverConfig) *chat.
 		// like the other integrity/debug surfaces; a normal dashboard session
 		// is not enough to read the whole chain.
 		r.Get("/api/audit/verify", dashH.HandleVerifyAuditChain)
+		r.Delete("/api/audit", dashH.HandleClearAuditLogs)
 
 		// Profiling endpoints (pprof) — disabled by default in production for security;
 		// enable explicitly via PPROF_ENABLED=true. Gated behind RequireAdminAuth

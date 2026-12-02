@@ -1,5 +1,113 @@
 # Changelog
 
+## [v1.5.69] - 2026-11-30
+
+### Fixed
+- G-1: removed the stale "155 providers / 248 free models" claims from `seo.go` page descriptions, the `template.go` meta description / og:description / twitter:description and the JSON-LD schema; replaced with source-derived 394 providers / 227 free models. `site/llms.txt` synced with the same counts and the MCP guide link.
+- G-1: readme.html canonical and og:url now point at `readme.html` instead of the homepage root; wiki templates already used per-slug canonicals.
+- G-2: Telegram footer/nav links in the site templates now carry an inline SVG icon (no new asset or dependency).
+
+### Verification
+- `TestSeoClaimsAndCanonical` was TDD-led: failed before the edits on stale claims, hardcoded readme canonical and a non-per-slug wiki template; green after. It generates the site with fixtures, parses every JSON-LD block, checks canonical/og:url per page and confirms the sitemap includes the MCP guide.
+- Mutation proof: reverting the canonical to the homepage root made the guard fail in both source and generated-output checks; restoring returned green.
+- `go test ./tools/sitegen/...` green.
+
+### Added
+- M-1: `wiki/mcp.md` documenting the built-in MCP server from `internal/mcpserver` source: stdio and HTTP POST `/api/mcp` transports, `ROUTERX_MCP_TOKEN` auth (empty token disables the server), bearer/`X-MCP-Token` headers, all 14 tools with descriptions from `toolDefinitions()`, client config and JSON-RPC `tools/list` / `tools/call` examples. Registered in `seo.go` page descriptions and `site/llms.txt`.
+- M-2: compact MCP Server section in README Key Features linking to the guide.
+
+### Verification
+- `TestMcpGuide` was TDD-led: failed with missing `wiki/mcp.md`, then green after the guide and wiring. It parses the 14 tool names from the source dispatch table and requires each in the doc.
+- Site generation run locally: `_site-check/mcp.html` produced with token contract and listed in `sitemap.xml`.
+- `go test ./tools/sitegen/...` green.
+
+### Added
+- D-1: replaced the text-only CLI list with a centered logo table (13 locally shipped logos in `docs/cli-logos/`, no hotlinks), keeping the IPv6 note and setup examples below it. Heading stays emoji-free so the nav anchor `#supported-ai-coding-clients` still resolves.
+- D-2: Contributors section before Star History using contrib.rocks in the decolua pattern, with an inline icon mapping in sitegen.
+
+### Fixed
+- D-3/D-4: synchronized hand-written free catalog counts from `internal/providers/freemodels.go` (source: 227 models across 35 providers, 24 keyless) in README, `wiki/index.md`, `wiki/providers.md` and `wiki/comparison.md`. Generated PROVIDERCOUNT markers left untouched (394 providers).
+
+### Verification
+- New sitegen guards `TestReadmeCliAndContributors` and `TestFreeCatalogClaimsMatchSource` were TDD-led and failed before the edits (0 images / stale 248 counts), then passed.
+- All 12 nav anchors resolve to existing headings; `go test ./tools/sitegen/...` green; `bun test src scripts` 939 pass.
+- Note: the CLI/Contributors/count work is one D1 commit rather than four commits; task IDs are named in the body.
+
+### Added
+- L-2: Telegram button (`https://t.me/aiclub_id`, brand #26A5E4 SVG) under the sign-in panel, visible in every panel state, with `Telegram — AICLUB` i18n in id/zh dictionaries.
+- L-3: GitHub/Docs header pills use the uiverse `elijahgummer/bright-chicken-11` treatment (MIT attribution in a style comment), rebound to `--9x-*` tokens; shine-sweep and ring effects gated behind `@media (hover: hover)` and disabled under `prefers-reduced-motion`.
+- L-4: `LoginView.test.ts` source guard for the Telegram link, uiverse classes, mobile caption, attribution, hover gate and i18n keys.
+
+### Fixed
+- L-1: the default-password hint rendered as `default password is123456`; added a literal space so the mask code chip is separated.
+
+### Verification
+- Visual audit before/after at 375px and 1280px, light and dark themes (`web/e2e/_audit-login/before-*.png`, `after-*.png`). DOM inspection: h1 width stable across scramble samples (no layout flash), pills within viewport at both widths, `overflowX = 0` in all four AFTER states, Telegram button visible at mobile 375px (box x=41 w=293 h=36).
+- L-4 mutation proof: replacing the Telegram href made `ships the Telegram link` fail; restoring returned 6/6 green.
+- `bun test src scripts` 945 pass; `bun run ratchet:svelte` 0 new errors (63 baseline); `bun run build` green; `go test ./tools/sitegen/...` green.
+- Note: light theme is an operator class (`.light` on `<html>`), not OS `colorScheme`; audit toggled the class to capture light screenshots.
+
+
+## [v1.5.68] - 2026-11-30
+
+### Added
+- X-1: registered `freepi` (OAuth device flow + API key) with aliases `fp`/`free-pi`, 29 upstream models, base URL `https://api.freepi.ai/v1/chat/completions`, and web catalog artwork.
+- X-2: `ForwardFreepi` executor with a per-token capacity-one FIFO queue, `x-client-version` header (env `FREEPI_CLI_VERSION`, 426 auto-lift with one retry), `max_tokens` clamp to 256 (env `FREEPI_MIN_MAX_TOKENS`, cap 4096), and bounded queue wait.
+- X-3: OAuth device-flow helper with consent recorded before token poll (version "4", 6s timeout, 899s device-code lifetime).
+- X-4: 24h conversation-to-account affinity pin.
+- X-5: `/client-version` fixture test (min, default_model, models) from a manual 2026-11-30 probe.
+- X-6: FreePI added to both free-tier catalogs (ad-supported credits, no invented monthly cap).
+- X-7: guard tests `freepi_present` and `freepi_queue_limit_1` in `dispatch_lane_test.go` with mutation proof (removing the registry entry made the guard fail; restoring returned green).
+
+### Not implemented (reported, not claimed)
+- The 403 `ads_required` auto-handshake and the 200 pin-mismatch synthetic-403 path from the upstream executor are not ported. They need a live FreePI account to verify and are owner-gated.
+- The device-flow backend helper is not wired into the AddConnectionModal UI; no live account was available for an end-to-end validation.
+- Per the live 2026-11-30 `/client-version` probe, three models are flagged free (the brief listed four); the test asserts live evidence.
+
+### Verification
+- Each new behavior was TDD-led: failing test observed before implementation, green after. Queue serialization, clamp, device-flow ordering, affinity and models fixture all pass.
+- `go vet ./...` and `go test ./... -count=1` green; `bun test src scripts` 939 pass; `bun run ratchet:svelte` green (0 new errors, 63 baseline).
+- No credential value appears in code, tests or fixtures.
+
+### Added
+- AUD-1: admin-only `DELETE /api/audit` with optional `?before=<RFC3339>` for partial clear. Reuses `pruneAuditLogsBefore`; anonymous callers get 401/403.
+- AUD-2: two-step Clear button in `AuditLogView.svelte` with confirmation, list refresh, and id/zh translations. Clearing starts a fresh hash chain.
+- UI-1: hashed API keys no longer show disabled eye/copy buttons that read as broken controls; a permanent "stored hashed - rotate to copy" hint replaces them and Regenerate stays in the row menu.
+
+### Verified already present (no code change)
+- UI-2: `web/src/lib/clipboard.test.ts` already covers the textarea/execCommand fallback for non-secure contexts and the `navigator.clipboard.writeText` reject path; `handleCopy` reports success/failure via notifications.
+- UI-3: `internal/handlers/dashboard/apikeys_reveal_test.go` already guards revealable=true for legacy plaintext rows and revealable=false for hash-only rows, with the NOT_REVEALABLE tooltip on the hashed row.
+
+### Verification
+- AUD-1 TDD: `TestHandleClearAuditLogs` failed with undefined `HandleClearAuditLogs`, then passed after adding Repo methods, handler and route. `TestDeleteAuditRequiresAdmin` confirms auth gating.
+- `go vet ./...` and `go test ./... -count=1` green; `bun test src scripts` 939 pass; `bun run ratchet:svelte` green (0 new errors, 63 baseline).
+
+### Added
+- O-5: bounded the semantic cache by bytes (64 MiB total, 512 KiB per entry) with env overrides (`9ROUTERX_SEMANTIC_CACHE_MAX_BYTES`, `9ROUTERX_SEMANTIC_CACHE_MAX_ENTRY_BYTES`) and byte-aware LRU eviction.
+- O-6: added a singleflight helper that collapses concurrent identical prompt-cache misses into one upstream call (non-streaming only).
+
+### Verified already present (no code change)
+- O-7: per-provider circuit breaker with closed/degraded/open/half-open states, exponential backoff capped at 8x, 1-probe half-open, and controller integration before dispatch already exist in `internal/resilience/` with `controller_test.go`, `circuitbreaker_test.go` and `resilience_wiring_test.go`. SQLite persistence of breaker state is NOT implemented; recorded as a gap rather than claimed.
+- O-8: `cache_control` is already handled in `internal/translator/openai_filter.go` (preserve quirk), `internal/proxy/executor/transform.go` (per-provider strip) and usage parsing in `internal/handlers/chat/usage.go` + `internal/translator/response.go`. The task's premise that `cache_control` is absent from `internal/` is stale (150 hits in v1.5.67 baseline).
+
+### Verification
+- O-5 TDD: byte-budget tests failed with undefined `NewLRUStoreWithBytes`, then passed after implementation.
+- O-6 TDD: singleflight tests failed with undefined `promptMissFlight`, then passed after implementation; stabilized with a hold window and verified 10/10 consecutive runs.
+- `go vet ./...` and `go test ./... -count=1` green; `bun test src scripts` green.
+- Existing breaker and cache_control test suites green; no existing test was weakened or removed.
+
+### Added
+- O-1: cached resolved DNS addresses in the safe transport (45s success TTL, 3s error TTL). The SSRF `ControlContext` guard still checks the resolved address on every dial; literals bypass the resolver.
+- O-2: optional `9ROUTERX_GOMEMLIMIT` soft heap limit. Unset keeps the Go default; invalid values are logged and ignored. Documented in README and `wiki/operations.md`.
+- O-3: Vite `manualChunks` splits the Svelte runtime and Tailwind packages into a separate `vendor` chunk.
+- O-4: per-regime stall timeout resolver with a 120s free-tier budget; per-provider timeout and the global env override take precedence.
+
+### Verification
+- Each task ID was TDD-led: failing tests observed before implementation (`TestAddrCache*`, `TestParseMemoryLimit`, the manualChunks config test, `TestResolveStallTimeoutForRegime`), then green after the fix.
+- `go vet ./...` and `go test ./... -count=1` green; `bun test src scripts` 939 pass; `bun run build` and `bun run ratchet:svelte` green (0 new svelte errors, 63 baseline).
+- Build output contains separate `vendor-*.js` and `index-*.js` chunks.
+
+
 ## [v1.5.67] - 2026-11-30
 
 ### Added

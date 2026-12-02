@@ -17,6 +17,7 @@ import (
 	"9routerx/proxy/internal/handlerutil"
 	"9routerx/proxy/internal/providers"
 	"9routerx/proxy/internal/proxy"
+	proxyoauth "9routerx/proxy/internal/proxy/oauth"
 )
 
 // deviceProviders lists providers supporting the device-code family.
@@ -228,7 +229,17 @@ func deviceStart(ctx context.Context, provider, region, startURL, authMethod str
 	case "zcode":
 		return zcodeStartContext(ctx, provider)
 	case "freepi":
-		return freepiStart(ctx)
+		code, err := proxyoauth.NewFreepiDeviceFlow(deviceClient).Start(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"device_code": code.SessionID, "user_code": code.UserCode,
+			"verification_uri":          code.VerificationURI,
+			"verification_uri_complete": code.VerificationURIComplete,
+			"interval":                  code.Interval, "expires_in": code.ExpiresIn,
+			"session": map[string]any{"session_id": code.SessionID},
+		}, nil
 	default:
 		return nil, fmt.Errorf("unsupported provider")
 	}
@@ -575,7 +586,11 @@ func devicePoll(ctx context.Context, provider, code string, session map[string]a
 	case "zcode":
 		t, err = zcodePollContext(ctx, provider, code, session)
 	case "freepi":
-		t, err = freepiPoll(ctx, code)
+		result, pollErr := proxyoauth.NewFreepiDeviceFlow(deviceClient).Poll(ctx, code)
+		if pollErr == nil {
+			t.access, t.refresh, t.expiresIn = result.AccessToken, result.RefreshToken, result.ExpiresIn
+		}
+		err = pollErr
 	default:
 		return t, "error", "unsupported provider"
 	}
@@ -608,7 +623,6 @@ func (h *OAuthHandler) saveDeviceConnection(provider string, t deviceTokens) sav
 		"codebuddy-cn": "CodeBuddy", "codebuddy-intl": "CodeBuddy",
 		"zcode": "ZCode",
 		"nous":  "Nous Research", "glm": "Zai GLM Coding",
-		"freepi": "FreePI",
 	}[provider])
 	id := provider + "-" + shortHash(t.access)
 	dataMap := map[string]any{"apiKey": t.access, "accessToken": t.access}
@@ -665,13 +679,6 @@ func (h *OAuthHandler) saveDeviceConnection(provider string, t deviceTokens) sav
 		var existing string
 		err := h.Repo.RawDB().QueryRow("SELECT data FROM providerConnections WHERE id = ?", id).Scan(&existing)
 		if err == nil && existing != "" {
-			var merged map[string]any
-			if json.Unmarshal([]byte(existing), &merged) == nil {
-				for k, v := range dataMap {
-					merged[k] = v
-				}
-				raw, _ = json.Marshal(merged)
-			}
 			_, _ = h.Repo.RawDB().Exec(
 				"UPDATE providerConnections SET name = ?, data = ?, updatedAt = ? WHERE id = ?", name, string(raw), now, id)
 		} else {
