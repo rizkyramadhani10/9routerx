@@ -2921,7 +2921,7 @@
   async function handleImportLiveCatalogModels() {
     if (isImportingLiveCatalogModels) return
     const active = providerConnections.find((c) => c.isActive !== 0)
-    const targetId = active?.id || (providerMeta?.noAuth ? providerId : '')
+    const targetId = active?.id || (selectedCatalogItem?.noAuth ? providerId : '')
     if (!targetId) {
       notifications.success('Add an active connection first to fetch models.')
       return
@@ -3064,7 +3064,7 @@
       isCompatibleNode ||
       ['antigravity', 'gemini-cli', 'cline', 'clinepass', 'qoder', 'qoder-cn', 'zed'].includes(providerId) ||
       ModelsListURLs.has(providerId) ||
-      Boolean(providerMeta?.hasModelsEndpoint)
+      Boolean(selectedCatalogItem?.hasModelsEndpoint)
   )
 
   async function handleCheckLatestModels() {
@@ -3072,7 +3072,7 @@
     // Captured up front: a provider switch mid-fetch invalidates the response.
     const pid = providerId
     const active = providerConnections.find((c) => c.isActive !== 0)
-    const targetId = active?.id || (providerMeta?.noAuth ? providerId : '')
+    const targetId = active?.id || (selectedCatalogItem?.noAuth ? providerId : '')
     if (!targetId) {
       notifications.success('Add an active connection first to fetch models.')
       return
@@ -4829,7 +4829,7 @@
       >
         <span class="material-symbols-outlined text-sm">add</span>{t('Add Model')}</button>
 
-      {#if (canListLiveModels || providerId === 'commandcode' || providerId === 'vercel-ai-gateway' || providerId === 'chutes' || providerId === 'nvidia' || providerId === 'ollama' || providerId === 'openrouter' || providerId === 'devin-desktop' || providerId === 'ghe-copilot') && (providerConnections.some((c) => c.isActive !== 0) || providerMeta?.noAuth)}
+      {#if (canListLiveModels || providerId === 'commandcode' || providerId === 'vercel-ai-gateway' || providerId === 'chutes' || providerId === 'nvidia' || providerId === 'ollama' || providerId === 'openrouter' || providerId === 'devin-desktop' || providerId === 'ghe-copilot') && (providerConnections.some((c) => c.isActive !== 0) || selectedCatalogItem?.noAuth)}
         <button
           type="button"
           onclick={handleImportLiveCatalogModels}
@@ -4870,7 +4870,7 @@
           <span class="material-symbols-outlined text-sm">heart_broken</span>{t('Disable dead models')}</button>
       {/if}
 
-      {#if canListLiveModels && (providerConnections.some((c) => c.isActive !== 0) || providerMeta?.noAuth)}
+      {#if canListLiveModels && (providerConnections.some((c) => c.isActive !== 0) || selectedCatalogItem?.noAuth)}
         <button
           type="button"
           onclick={handleCheckLatestModels}
