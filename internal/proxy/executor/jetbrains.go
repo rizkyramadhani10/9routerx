@@ -119,7 +119,15 @@ func ForwardJetBrains(w http.ResponseWriter, req *Request) error {
 		},
 	}
 
-	jwt := strings.TrimSpace(req.APIKey)
+	jwt := ""
+	if req.ConnData != nil {
+		if gj, ok := req.ConnData["grazieJwt"].(string); ok && strings.TrimSpace(gj) != "" {
+			jwt = strings.TrimSpace(gj)
+		}
+	}
+	if jwt == "" {
+		jwt = strings.TrimSpace(req.APIKey)
+	}
 	resp, err := proxy.ForwardOpenAI(reqCtx(req), req.Client, &cfg, jwt, bodyBytes, req.IsStream)
 	if err != nil {
 		return fmt.Errorf("ForwardJetBrains upstream: %w", err)

@@ -85,6 +85,22 @@
   let harvestPoolId = $state<string | null>(null)
   let harvestText = $state('')
   let harvestBusy = $state(false)
+  let autoHarvestOpen = $state(false)
+  let autoHarvestTarget = $state(10)
+  let autoHarvestInterval = $state(0)
+  let autoHarvestPoolId = $state('')
+  let autoHarvestStatus = $state<{
+    running: boolean
+    inCycle: boolean
+    poolId?: string
+    targetCount: number
+    loopIntervalMinutes: number
+    lastRunAt?: string
+    lastAdded: number
+    lastTested: number
+    lastMessage: string
+  } | null>(null)
+  let autoHarvestPollTimer: ReturnType<typeof setInterval> | null = null
   let selectedIds = $state<string[]>([])
   let healthChecking = $state(false)
   let healthProgress = $state({ current: 0, total: 0 })
@@ -345,6 +361,65 @@
       notifications.error(`Harvest failed: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       harvestBusy = false
+    }
+  }
+
+  async function refreshAutoHarvestStatus() {
+    try {
+      const prevRunning = autoHarvestStatus?.running || autoHarvestStatus?.inCycle
+      const st = await api.getAutoHarvestStatus()
+      autoHarvestStatus = st
+      if (prevRunning && !st.running && !st.inCycle) {
+        if (autoHarvestPollTimer) {
+          clearInterval(autoHarvestPollTimer)
+          autoHarvestPollTimer = null
+        }
+        await fetchProxyPools()
+      }
+    } catch {}
+  }
+
+  async function startAutoHarvest() {
+    try {
+      const st = await api.controlAutoHarvest({
+        action: 'start',
+        poolId: autoHarvestPoolId || undefined,
+        targetCount: autoHarvestTarget,
+        loopIntervalMinutes: autoHarvestInterval,
+      })
+      autoHarvestStatus = st
+      if (autoHarvestPollTimer) clearInterval(autoHarvestPollTimer)
+      autoHarvestPollTimer = setInterval(refreshAutoHarvestStatus, 2500)
+      notifications.info('Auto Proxy Harvester started')
+    } catch (e) {
+      notifications.error(`Auto-harvest start failed: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  async function stopAutoHarvest() {
+    try {
+      const st = await api.controlAutoHarvest({ action: 'stop' })
+      autoHarvestStatus = st
+      if (autoHarvestPollTimer) {
+        clearInterval(autoHarvestPollTimer)
+        autoHarvestPollTimer = null
+      }
+      notifications.info('Auto Proxy Harvester stopped')
+    } catch (e) {
+      notifications.error(`Auto-harvest stop failed: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  async function handlePruneDeadPools() {
+    bulkBusy = true
+    try {
+      const res = await api.pruneDeadProxyPools()
+      await fetchProxyPools()
+      notifications.success(res.message)
+    } catch (e) {
+      notifications.error(`Prune dead failed: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      bulkBusy = false
     }
   }
 
@@ -885,9 +960,90 @@
 
           <MenuItem label={t('Add Proxy Pool')} icon="add" onSelect={() => openCreateModal('single')} />
           <MenuItem label={t('Batch Import')} icon="upload" onSelect={() => openCreateModal('bulk')} />
+          <MenuItem
+            label={t('Auto Harvester')}
+            icon="travel_explore"
+            onSelect={() => {
+              autoHarvestOpen = !autoHarvestOpen
+              if (autoHarvestOpen) refreshAutoHarvestStatus()
+            }}
+          />
+          <MenuItem label={t('Prune Dead Pools')} icon="delete_sweep" onSelect={handlePruneDeadPools} />
         </Menu>
       </div>
     </div>
+
+    {#if autoHarvestOpen}
+      <Card>
+        <div class="flex flex-col gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold text-text-main">{t('Auto Proxy Harvester')}</h2>
+              <p class="text-xs text-text-muted">
+                {t('Fetches fresh public proxy feeds, runs TCP precheck + Cloudflare trace probe, and imports unique egress IPs.')}
+              </p>
+            </div>
+            <button
+              type="button"
+              class="text-xs text-text-muted hover:text-text-main"
+              onclick={() => (autoHarvestOpen = false)}
+            >
+              {t('Hide')}
+            </button>
+          </div>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-4">
+            <label class="flex flex-col gap-1 text-xs text-text-muted">
+              <span>{t('Target Pool')}</span>
+              <select
+                bind:value={autoHarvestPoolId}
+                class="rounded-lg border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs text-text-main"
+              >
+                <option value="">{t('Auto-Harvested Pool (auto-create)')}</option>
+                {#each proxyPools as p (p.id)}
+                  <option value={p.id}>{p.name}</option>
+                {/each}
+              </select>
+            </label>
+            <label class="flex flex-col gap-1 text-xs text-text-muted">
+              <span>{t('Target Live Count')}</span>
+              <input
+                type="number"
+                min="1"
+                max="100"
+                bind:value={autoHarvestTarget}
+                class="rounded-lg border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs text-text-main"
+              />
+            </label>
+            <label class="flex flex-col gap-1 text-xs text-text-muted">
+              <span>{t('Schedule')}</span>
+              <select
+                bind:value={autoHarvestInterval}
+                class="rounded-lg border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs text-text-main"
+              >
+                <option value={0}>{t('Run once')}</option>
+                <option value={5}>{t('Every 5 min')}</option>
+                <option value={15}>{t('Every 15 min')}</option>
+                <option value={30}>{t('Every 30 min')}</option>
+                <option value={60}>{t('Every 60 min')}</option>
+              </select>
+            </label>
+            <div class="flex items-end gap-2">
+              {#if autoHarvestStatus?.running || autoHarvestStatus?.inCycle}
+                <Button size="sm" variant="danger" fullWidth onclick={stopAutoHarvest}>{t('Stop')}</Button>
+              {:else}
+                <Button size="sm" variant="primary" fullWidth onclick={startAutoHarvest}>{t('Start Harvest')}</Button>
+              {/if}
+            </div>
+          </div>
+          {#if autoHarvestStatus}
+            <div class="rounded-lg border border-border-subtle bg-surface-2 px-3 py-2 text-xs text-text-muted flex flex-wrap items-center justify-between gap-2">
+              <span>{autoHarvestStatus.lastMessage}</span>
+              <span>Added: {autoHarvestStatus.lastAdded} · Tested: {autoHarvestStatus.lastTested}</span>
+            </div>
+          {/if}
+        </div>
+      </Card>
+    {/if}
 
     <Card>
       <!-- Filter & Sort Controls & Quick Cleanup -->

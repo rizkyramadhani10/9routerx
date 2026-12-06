@@ -486,6 +486,16 @@ var ProviderModels = map[string][]string{
 	"kimi-web":             {"k3", "k2d6"},
 	"kweb":                 {"k3", "k2d6"},
 	"cgw":                  {"gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.1", "gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "o4-mini", "o3", "chatgpt-4o-latest", "auto"},
+	"dothoosh":             {"claude-sonnet-5-5", "claude-opus-5-5", "gpt-6.1-sol", "gemini-4-argon", "kimi-k3"},
+	"ccode":                {"claude-opus-5-5", "claude-fable-5-2", "gpt-6.2-sol", "glm-5.4", "glm-5.3", "glm-5.3-flash", "qwen-4-max", "qwen-3.8-max", "kimi-k3.1-pro", "deepseek-v4.1-flash", "glm-5.4-free", "glm-5.3-free", "glm-5.3-flash-free", "qwen-4-max-free", "qwen-3.8-max-free", "kimi-k3.1-pro-free"},
+	"sensenova-intl":       {"sensenova-6.8-flash", "sensenova-6.8-flash-lite", "sensenova-6.7-flash-lite", "sensenova-u1.5-lite"},
+	"sensenovaintl":        {"sensenova-6.8-flash", "sensenova-6.8-flash-lite", "sensenova-6.7-flash-lite", "sensenova-u1.5-lite"},
+	"kilo-free":            {"kilo-auto/free", "openrouter/free", "baidu/ernie-5.5-flash-preview:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "nvidia/nemotron-3.5-super-vl:free", "nvidia/nemotron-3.5-lightning:free", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "recursive/flint-v1.1:free", "particle-ai/particle-1:free", "liquid/lfm-3-1.7b:free", "reflection/beam-contributor", "stealth/tinsel-alpha", "stealth/glyph-cluster"},
+	"kf":                   {"kilo-auto/free", "openrouter/free", "baidu/ernie-5.5-flash-preview:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "nvidia/nemotron-3.5-super-vl:free", "nvidia/nemotron-3.5-lightning:free", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "recursive/flint-v1.1:free", "particle-ai/particle-1:free", "liquid/lfm-3-1.7b:free", "reflection/beam-contributor", "stealth/tinsel-alpha", "stealth/glyph-cluster"},
+	"gemini-free":          {"gemini-3.1-pro", "gemini-3.1-flash", "gemini-3.1-flash-lite", "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash-thinking"},
+	"gfree":                {"gemini-3.1-pro", "gemini-3.1-flash", "gemini-3.1-flash-lite", "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash-thinking"},
+	"gptme":                {"gpt-6-luna", "gpt-6-1-terra"},
+	"gm":                   {"gpt-6-luna", "gpt-6-1-terra"},
 }
 
 // ProviderModelKinds maps provider alias/ID → model id → service kind for the

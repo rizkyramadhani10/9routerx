@@ -643,7 +643,6 @@ func TestAntigravityRoster_DropsUnservedModel(t *testing.T) {
 	}
 }
 
-<<<<<<< HEAD
 func TestClassifyAntigravityError(t *testing.T) {
 	// 1. TOS_VIOLATION
 	tosBody := []byte(`{"error":{"code":403,"message":"This service has been disabled in this account for violation of Terms of Service.","details":[{"reason":"TOS_VIOLATION"}]}}`)

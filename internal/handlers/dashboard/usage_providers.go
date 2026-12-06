@@ -105,6 +105,8 @@ func fetchProviderUsage(ctx context.Context, provider string, data map[string]an
 		return fetchGLMUsage(ctx, provider, firstNonEmptyStr(apiKey, accessToken)), true
 	case "freepi":
 		return fetchFreePiUsage(ctx, firstNonEmptyStr(accessToken, apiKey)), true
+	case "jetbrains":
+		return fetchJetBrainsUsage(ctx, firstNonEmptyStr(psdStr(psd, "grazieJwt"), apiKey, accessToken), psdStr(psd, "licenseId")), true
 	default:
 		if isCustomQuotaProvider(provider, psd) {
 			return fetchCustomCreditsUsage(ctx, provider, data)
@@ -2075,5 +2077,61 @@ func antigravityReconcileFamily(quotas map[string]any, prefix, exclude string, w
 		if maxReset != "" {
 			wq["resetAt"] = maxReset
 		}
+	}
+}
+
+func fetchJetBrainsUsage(ctx context.Context, jwt, licenseID string) usageResult {
+	if licenseID == "" {
+		licenseID = "GZL"
+	}
+	jwt = strings.TrimSpace(jwt)
+	if jwt == "" {
+		return usageResult{
+			plan:    "JetBrains AI (Grazie Lite)",
+			message: "No Grazie JWT stored. Reconnect JetBrains to provision a license token.",
+		}
+	}
+
+	var resetAt string
+	if parts := strings.Split(jwt, "."); len(parts) >= 2 {
+		if raw, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil {
+			var claims map[string]any
+			if json.Unmarshal(raw, &claims) == nil {
+				if exp, ok := claims["exp"].(float64); ok && exp > 0 {
+					resetAt = time.Unix(int64(exp), 0).UTC().Format(time.RFC3339)
+				}
+			}
+		}
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.jetbrains.ai/user/v5/llm/openai/v1/models", nil)
+	if err == nil {
+		req.Header.Set("Grazie-Authenticate-JWT", jwt)
+		req.Header.Set("Grazie-Agent", `{"name":"Pulse","version":"1"}`)
+		client := &http.Client{Timeout: 6 * time.Second}
+		if resp, rErr := client.Do(req); rErr == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+				return usageResult{
+					plan:    "JetBrains AI (Grazie Lite)",
+					message: "Token expired or revoked. Test connection or reconnect JetBrains.",
+				}
+			}
+		}
+	}
+
+	entry := map[string]any{
+		"used":                0,
+		"total":               0,
+		"remainingPercentage": 100,
+		"unlimited":           true,
+		"description":         fmt.Sprintf("License: %s · Free unlimited access to GPT-6 Luna (1.05M Context)", licenseID),
+	}
+	if resetAt != "" {
+		entry["resetAt"] = resetAt
+	}
+	return usageResult{
+		plan:   "JetBrains AI (Grazie Lite)",
+		quotas: map[string]any{"gpt-6-luna": entry},
 	}
 }

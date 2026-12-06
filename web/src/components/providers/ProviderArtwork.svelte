@@ -15,6 +15,7 @@
   // changes cannot fire onerror for a src set later, which is why the previous
   // call sites hid the image instead.
 
+  import { SvelteMap } from 'svelte/reactivity'
   import { getIconPath, getProviderGlyph } from '../connections/types'
   interface Props {
     /** Provider id or alias; falls back to the glyph when absent. */
@@ -36,7 +37,7 @@
 
   // Keyed on the source, so switching providers re-attempts the artwork instead
   // of inheriting the previous provider's failure.
-  const failed = $state(new Map<string, boolean>())
+  const failed = new SvelteMap<string, boolean>()
   const showImage = $derived(!failed.get(src))
 
   function handleError() {

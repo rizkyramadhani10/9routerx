@@ -183,7 +183,7 @@ func (h *ChatHandler) getClientForConnection(connData *ConnectionData) (*http.Cl
 		return h.Client, nil
 	}
 
-	if proxyType == "http" || proxyType == "" {
+	if proxyType == "http" || proxyType == "https" || proxyType == "socks5" || proxyType == "socks5h" || proxyType == "" {
 		cacheKey := proxyURLStr
 		if strictProxy {
 			cacheKey = strictCachePrefix + proxyURLStr

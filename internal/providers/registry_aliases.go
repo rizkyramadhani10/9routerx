@@ -119,4 +119,11 @@ var RegistryAliases = map[string]string{
 	"venice":              "vn",
 	"koma-free":           "koma",
 	"notrack":             "nt",
+	"dothoosh":            "dothoosh",
+	"ccode":               "ccode",
+	"sensenova-intl":      "sensenovaintl",
+	"kilo-free":           "kf",
+	"gemini-free":         "gfree",
+	"gptme":               "gptme",
+	"freepi-search":       "fpsearch",
 }

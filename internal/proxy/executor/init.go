@@ -364,4 +364,11 @@ func RegisterAll() {
 	Register("maxai", func() Executor { return ForwardOpenAI })
 	Register("chat-oripe", func() Executor { return ForwardOpenAI })
 	Register("meta-llama", func() Executor { return ForwardOpenAI })
+	Register("dothoosh", func() Executor { return ForwardOpenAI })
+	Register("ccode", func() Executor { return ForwardOpenAI })
+	Register("sensenova-intl", func() Executor { return ForwardOpenAI })
+	Register("kilo-free", func() Executor { return ForwardOpenAI })
+	Register("gemini-free", func() Executor { return ForwardOpenAI })
+	Register("gptme", func() Executor { return ForwardGptme })
+	Register("jetbrains", func() Executor { return ForwardJetBrains })
 }

@@ -284,8 +284,21 @@ var modelsListURL = map[string]string{
 	// or `models`, and the dashboard falls back to the `model` field when `id`
 	// is absent, so the shape needs no special case here.
 	"ollama":     "https://ollama.com/api/tags",
-	"openrouter": "https://openrouter.ai/api/v1/models",
-	"hcnsec":     "https://api.hcnsec.cn/v1/models",
+	"openrouter":     "https://openrouter.ai/api/v1/models",
+	"hcnsec":         "https://api.hcnsec.cn/v1/models",
+	"dothoosh":       "https://gateway.dothoosh.com/v1/models",
+	"ccode":          "https://api.ccode.si/v1/models",
+	"sensenova-intl": "https://token.sensenova.ai/v1/models",
+	"kilo-free":      "https://api.kilo.ai/api/gateway/models",
+	"electronhub":    "https://api.electronhub.ai/v1/models",
+	"requesty":       "https://router.requesty.ai/v1/models",
+	"llmgateway":     "https://api.llmgateway.io/v1/models",
+	"fastrouter":     "https://go.fastrouter.ai/api/v1/models",
+	"eurouter":       "https://api.eurouter.ai/v1/models",
+	"void-ai":        "https://api.voidai.app/v1/models",
+	"nararoute":      "https://router.bynara.id/v1/models",
+	"lightning":      "https://lightning.ai/api/v1/models",
+	"unorouter":      "https://api.unorouter.ai/v1/models",
 }
 
 // modelsListHeaders carries the extra headers one live-catalogue endpoint
@@ -3019,6 +3032,50 @@ var KnownProviders = map[string]ProviderConfig{
 		BaseURL:    "https://router.bynara.id/v1/chat/completions",
 		AuthHeader: "Authorization",
 		AuthScheme: "bearer",
+	},
+	"dothoosh": {
+		BaseURL:    "https://gateway.dothoosh.com/v1/chat/completions",
+		AuthHeader: "Authorization",
+		AuthScheme: "bearer",
+	},
+	"ccode": {
+		BaseURL:       "https://api.ccode.si/v1/chat/completions",
+		AuthHeader:    "Authorization",
+		AuthScheme:    "bearer",
+		StaticHeaders: map[string]string{"User-Agent": "CCode/1.12.2 (macOS; arm64)"},
+	},
+	"sensenova-intl": {
+		BaseURL:    "https://token.sensenova.ai/v1/chat/completions",
+		AuthHeader: "Authorization",
+		AuthScheme: "bearer",
+	},
+	"kilo-free": {
+		BaseURL:       "https://api.kilo.ai/api/openrouter/chat/completions",
+		AuthHeader:    "Authorization",
+		AuthScheme:    "bearer",
+		NoAuth:        true,
+		StaticHeaders: map[string]string{"X-KILOCODE-EDITORNAME": "XRouter"},
+	},
+	"gemini-free": {
+		BaseURL:    "https://leovandyz.web.id/api/chat/stream",
+		AuthHeader: "none",
+		NoAuth:     true,
+	},
+	"gptme": {
+		BaseURL:    "https://gpt.me/api/chat",
+		AuthHeader: "none",
+		NoAuth:     true,
+		StaticHeaders: map[string]string{
+			"Origin":  "https://gpt.me",
+			"Referer": "https://gpt.me/chat",
+		},
+	},
+	"freepi-search": {
+		BaseURL:      "https://api.freepi.ai/mcp/web",
+		SearchURL:    "https://api.freepi.ai/mcp/web",
+		SearchMethod: "POST",
+		AuthHeader:   "none",
+		NoAuth:       true,
 	},
 }
 

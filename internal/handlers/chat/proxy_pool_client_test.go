@@ -41,3 +41,29 @@ func TestGetClientForConnection_PoolsAndReusesClient(t *testing.T) {
 		t.Errorf("expected *http.Transport to be identical (shared connection pool), but got different transports")
 	}
 }
+
+func TestGetClientForConnection_SOCKS5Proxy(t *testing.T) {
+	h := &ChatHandler{
+		Client: &http.Client{},
+	}
+	connData := &ConnectionData{
+		ConnectionProxyEnabled: true,
+		ConnectionProxyURL:     "socks5://127.0.0.1:1080",
+	}
+	client, err := h.getClientForConnection(connData)
+	if err != nil {
+		t.Fatalf("socks5 client: %v", err)
+	}
+	if client == h.Client {
+		t.Fatal("expected proxied client, got direct h.Client")
+	}
+	tr, ok := client.Transport.(*http.Transport)
+	if !ok || tr.Proxy == nil {
+		t.Fatal("expected *http.Transport with non-nil Proxy func for socks5")
+	}
+	req, _ := http.NewRequest(http.MethodGet, "https://example.com", nil)
+	pu, err := tr.Proxy(req)
+	if err != nil || pu == nil || pu.Scheme != "socks5" {
+		t.Fatalf("expected socks5 proxy URL, got %v (err=%v)", pu, err)
+	}
+}

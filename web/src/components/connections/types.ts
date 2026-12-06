@@ -65,13 +65,16 @@ const ICON_ALIASES: Record<string, string> = {
   // served (getIconPath resolves the alias first) and only drifts from the
   // original, so the artwork stays in one place.
   'zcode': 'glm',
+  'sensenova-intl': 'sensenova',
+  'freepi-search': 'freepi',
+  'gemini-free': 'gemini',
 }
 
 // Providers whose only shipped artwork is an SVG (no .png build of the
 // logo exists in public/providers/). The generic .png return would 404 for
 // these — atmorouter shipped as .svg and rendered as a broken image in the
 // connections grid (audit Hallmark Gate 76).
-const SVG_ONLY_PROVIDERS = new Set(['atmorouter', 'codewhale', 'hcnsec', 'runcrate', 'smelt'])
+const SVG_ONLY_PROVIDERS = new Set(['arena-ai', 'atmorouter', 'codewhale', 'hcnsec', 'kilo-free', 'runcrate', 'smelt'])
 
 export function getIconPath(id?: string | null, apiType?: string): string {
   if (!id) return '/providers/oai-cc.png'

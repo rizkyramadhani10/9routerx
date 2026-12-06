@@ -339,6 +339,11 @@ func SetupDashboardRoutes(r chi.Router, repo *db.Repo, chatH *chat.ChatHandler) 
 	r.Post("/api/proxy-pools/{id}/test", dashH.HandleTestProxyPool)
 	// N14: bulk ingest + probe, keeping the alive entries.
 	r.Post("/api/proxy-pools/{id}/harvest", dashH.HandleHarvestProxyPool)
+	r.Get("/api/proxy-pools/auto-harvest", dashH.HandleAutoHarvestStatus)
+	r.Post("/api/proxy-pools/auto-harvest", dashH.HandleAutoHarvestAction)
+	r.Delete("/api/proxy-pools/prune-dead", dashH.HandlePruneDeadProxyPools)
+	r.Get("/api/harvester", dashH.HandleAutoHarvestStatus)
+	r.Post("/api/harvester", dashH.HandleAutoHarvestAction)
 
 	// Custom Features Suite
 	r.Get("/api/custom-features/status", dashH.HandleCustomFeaturesStatus)
@@ -601,6 +606,11 @@ func mountOAuthRoutes(r interface {
 	r.Get("/api/oauth/devin-desktop/start-proxy", oauthH.HandleDevinStartProxy)
 	r.Get("/api/oauth/devin-desktop/poll-status", oauthH.HandleDevinPollStatus)
 	r.Get("/api/oauth/devin-desktop/stop-proxy", oauthH.HandleDevinStopProxy)
+	r.Get("/api/oauth/jetbrains/authorize", oauthH.HandleJetbrainsAuthorize)
+	r.Post("/api/oauth/jetbrains/exchange", oauthH.HandleJetbrainsExchange)
+	r.Get("/api/oauth/jetbrains/start-proxy", oauthH.HandleJetbrainsStartProxy)
+	r.Get("/api/oauth/jetbrains/poll-status", oauthH.HandleJetbrainsPollStatus)
+	r.Get("/api/oauth/jetbrains/stop-proxy", oauthH.HandleJetbrainsStopProxy)
 	r.Get("/api/oauth/authcode/authorize", oauthH.HandleAuthCodeAuthorize)
 	r.Post("/api/oauth/authcode/exchange", oauthH.HandleAuthCodeExchange)
 	r.Get("/api/oauth/trae/authorize", oauthH.HandleTraeAuthorize)

@@ -308,6 +308,18 @@ var ProviderAliasMap = map[string]string{
 	"komafree":       "koma-free",
 	"nt":             "notrack",
 	"notrack-ai":     "notrack",
+	"dh":             "dothoosh",
+	"sensenovaintl":  "sensenova-intl",
+	"kf":             "kilo-free",
+	"kilocode-free":  "kilo-free",
+	"gfree":          "gemini-free",
+	"gemini-anon":    "gemini-free",
+	"gm":             "gptme",
+	"gpt-me":         "gptme",
+	"gptme-web":      "gptme",
+	"gpt6-me":        "gptme",
+	"fpsearch":       "freepi-search",
+	"fp-search":      "freepi-search",
 }
 
 // ResolveAlias returns the canonical provider ID for an alias, or the alias itself if not found.

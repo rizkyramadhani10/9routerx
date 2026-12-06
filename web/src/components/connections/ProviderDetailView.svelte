@@ -1509,6 +1509,13 @@
       oauthAuthUrl = ''
       pkceState = ''
       showOAuthModal = true
+    } else if (providerId === 'jetbrains') {
+      oauthError = null
+      callbackInput = ''
+      oauthAuthUrl = ''
+      pkceState = ''
+      showOAuthModal = true
+      void startJetbrainsBrowserLogin()
     } else if (isClineOAuth) {
       openClineOAuth()
     } else if (isPKCEOAuth) {
@@ -1715,6 +1722,34 @@
     } catch { /* Manual exchange remains available if a polling request fails. */ }
   }
 
+  async function startJetbrainsBrowserLogin() {
+    oauthError = null
+    try {
+      const res = await api.jetbrainsAuthorize()
+      oauthAuthUrl = res.url
+      pkceState = res.state
+      pkceCodeVerifier = res.codeVerifier
+      pkceRedirectUri = res.redirectUri
+      rememberPending({ state: pkceState, verifier: pkceCodeVerifier, redirectUri: pkceRedirectUri, extra: { state: pkceState } })
+      const listener = await api.jetbrainsStartProxy({ state: pkceState, codeVerifier: pkceCodeVerifier })
+      if (listener.started) {
+        stopCodexPoll()
+        codexPollTimer = setInterval(pollJetbrainsStatus, 1500)
+      } else {
+        oauthError = 'Port 62345 is unavailable. After signing in, paste the full callback URL here.'
+      }
+      window.open(oauthAuthUrl, '_blank', 'width=600,height=700')
+    } catch (err) { oauthError = err instanceof Error ? err.message : String(err) }
+  }
+
+  async function pollJetbrainsStatus() {
+    try {
+      const res = await api.jetbrainsPollStatus()
+      if (res.status === 'authorized') { stopCodexPoll(); showOAuthModal = false; onRefresh() }
+      else if (res.status === 'error') { stopCodexPoll(); oauthError = res.error || 'JetBrains authorization failed. Retry or paste the callback URL.' }
+    } catch { /* Manual exchange remains available if a polling request fails. */ }
+  }
+
   function stopCodexPoll() {
     if (codexPollTimer) {
       clearInterval(codexPollTimer)
@@ -1734,6 +1769,8 @@
       void api.openferenceStopProxy().catch(() => {})
     } else if (providerId === 'devin-desktop') {
       void api.devinStopProxy(pkceState).catch(() => {})
+    } else if (providerId === 'jetbrains') {
+      void api.jetbrainsStopProxy().catch(() => {})
     }
   }
 
@@ -2201,6 +2238,15 @@
         try {
           if (pkceState) await api.devinExchange(raw, pkceState, pkceCodeVerifier)
           else await api.devinImport(raw.trim())
+          stopCodexPoll()
+          showOAuthModal = false
+          onRefresh()
+        } catch (err) { oauthError = err instanceof Error ? err.message : String(err) }
+        return
+      }
+      if (providerId === 'jetbrains') {
+        try {
+          await api.jetbrainsExchange(raw, pkceState, pkceCodeVerifier)
           stopCodexPoll()
           showOAuthModal = false
           onRefresh()
@@ -4780,7 +4826,7 @@
       >
         <span class="material-symbols-outlined text-sm">add</span>{t('Add Model')}</button>
 
-      {#if (providerId === 'cline' || providerId === 'clinepass' || providerId === 'qoder' || providerId === 'qoder-cn' || providerId === 'commandcode' || providerId === 'vercel-ai-gateway' || providerId === 'chutes' || providerId === 'nvidia' || providerId === 'ollama' || providerId === 'openrouter' || providerId === 'devin-desktop' || providerId === 'ghe-copilot') && providerConnections.some((c) => c.isActive !== 0)}
+      {#if (providerId === 'cline' || providerId === 'clinepass' || providerId === 'qoder' || providerId === 'qoder-cn' || providerId === 'commandcode' || providerId === 'command-code' || providerId === 'commandcode-goat' || providerId === 'vercel-ai-gateway' || providerId === 'chutes' || providerId === 'nvidia' || providerId === 'ollama' || providerId === 'openrouter' || providerId === 'devin-desktop' || providerId === 'ghe-copilot' || providerId === 'dothoosh' || providerId === 'ccode' || providerId === 'sensenova-intl' || providerId === 'kilo-free' || providerId === 'nous' || providerId === 'aimlapi' || providerId === 'tokenharbor' || providerId === 'sumopod' || providerId === 'martllm' || providerId === 'blockrun' || providerId === 'electronhub' || providerId === 'requesty' || providerId === 'llmgateway' || providerId === 'fastrouter' || providerId === 'eurouter' || providerId === 'void-ai' || providerId === 'nararoute' || providerId === 'lightning' || providerId === 'unorouter' || providerId === 'hcnsec' || providerId === 'dahl' || providerId === 'atria' || providerId === 'agnes' || providerId === 'bai' || providerId === 'muse') && providerConnections.some((c) => c.isActive !== 0)}
         <button
           type="button"
           onclick={handleImportLiveCatalogModels}
@@ -5095,6 +5141,7 @@
         </div>
       {/if}
       {#if (providerId !== 'kiro' || kiroMethod || deviceUserCode) && (providerId !== 'ghe-copilot' || deviceCode)}
+      {#if oauthAuthUrl || deviceUserCode || providerId === 'freebuff'}
       <div class="flex items-center gap-2 px-3 py-2 border border-border rounded-lg bg-sidebar/50 mb-4">
         <span class="material-symbols-outlined text-base text-primary animate-spin">progress_activity</span>
         <span class="text-sm">
@@ -5105,6 +5152,12 @@
               : 'Waiting for popup authorization…'}
         </span>
       </div>
+      {:else}
+      <div class="flex items-center gap-2 px-3 py-2 border border-border rounded-lg bg-sidebar/50 mb-4">
+        <span class="material-symbols-outlined text-base text-text-muted">key</span>
+        <span class="text-sm text-text-muted">{t('No browser login for this provider — paste your token below to connect.')}</span>
+      </div>
+      {/if}
 
       <div class="flex items-center gap-3 my-3">
         <div class="flex-1 h-px bg-border"></div>

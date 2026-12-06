@@ -2447,6 +2447,14 @@ export const api = {
   },
   devinPollStatus: (state: string) => request<{ status: string; error?: string }>(`/api/oauth/devin-desktop/poll-status?state=${encodeURIComponent(state)}`),
   devinStopProxy: (state: string) => request<{ success: boolean }>(`/api/oauth/devin-desktop/stop-proxy?state=${encodeURIComponent(state)}`),
+  jetbrainsAuthorize: () => request<{ url: string; state: string; codeVerifier: string; redirectUri: string }>('/api/oauth/jetbrains/authorize'),
+  jetbrainsExchange: (code: string, state: string, codeVerifier: string) => request<{ status: string; connectionId: string }>('/api/oauth/jetbrains/exchange', { method: 'POST', body: JSON.stringify({ code, state, codeVerifier }) }),
+  jetbrainsStartProxy: (params: { state: string; codeVerifier: string }) => {
+    const q = new URLSearchParams({ state: params.state, codeVerifier: params.codeVerifier })
+    return request<{ started: boolean; error?: string }>(`/api/oauth/jetbrains/start-proxy?${q.toString()}`)
+  },
+  jetbrainsPollStatus: () => request<{ status: string; error?: string; connectionId?: string }>('/api/oauth/jetbrains/poll-status'),
+  jetbrainsStopProxy: () => request<{ stopped: boolean }>('/api/oauth/jetbrains/stop-proxy'),
   authcodeAuthorize: (provider: string, redirectUri?: string) => {
     const q = new URLSearchParams({ provider })
     if (redirectUri) q.set('redirect_uri', redirectUri)
@@ -2833,6 +2841,41 @@ export const api = {
       `/api/proxy-pools/${encodeURIComponent(id)}/harvest`,
       { method: 'POST', body: JSON.stringify(payload) }
     ),
+  getAutoHarvestStatus: () =>
+    request<{
+      running: boolean
+      inCycle: boolean
+      poolId?: string
+      targetCount: number
+      loopIntervalMinutes: number
+      lastRunAt?: string
+      lastAdded: number
+      lastTested: number
+      lastMessage: string
+      history: { at: string; added: number; tested: number; poolId?: string; message: string }[]
+    }>('/api/proxy-pools/auto-harvest'),
+  controlAutoHarvest: (payload: {
+    action: 'start' | 'stop'
+    poolId?: string
+    targetCount?: number
+    loopIntervalMinutes?: number
+  }) =>
+    request<{
+      running: boolean
+      inCycle: boolean
+      poolId?: string
+      targetCount: number
+      loopIntervalMinutes: number
+      lastRunAt?: string
+      lastAdded: number
+      lastTested: number
+      lastMessage: string
+      history: { at: string; added: number; tested: number; poolId?: string; message: string }[]
+    }>('/api/proxy-pools/auto-harvest', { method: 'POST', body: JSON.stringify(payload) }),
+  pruneDeadProxyPools: () =>
+    request<{ success: boolean; deletedCount: number; message: string }>('/api/proxy-pools/prune-dead', {
+      method: 'DELETE',
+    }),
   deployVercelRelay: (payload: { vercelToken: string; projectName?: string }) =>
     request<{ success?: boolean; proxyUrl?: string; deployUrl?: string; error?: string }>('/api/proxy-pools/vercel-deploy', {
       method: 'POST',

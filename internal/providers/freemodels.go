@@ -458,6 +458,18 @@ var freeModelCatalog = []freeBudget{
 	// tokenharbor.ai/models 2026-10-29).
 	{"tokenharbor", "deepseek-v4.1-flash:free", regimeRecurringUncapped, ""},
 	{"tokenharbor", "mimo-v2.6-flash:free", regimeRecurringUncapped, ""},
+
+	// Keyless free providers ported from xrouter & serenhope/9router.
+	{"kilo-free", "kilo-auto/free", regimeKeyless, ""},
+	{"kilo-free", "openrouter/free", regimeKeyless, ""},
+	{"gemini-free", "gemini-3.1-pro", regimeKeyless, ""},
+	{"gemini-free", "gemini-3.1-flash", regimeKeyless, ""},
+	{"gemini-free", "gemini-3.1-flash-lite", regimeKeyless, ""},
+	{"gemini-free", "gemini-2.5-pro", regimeKeyless, ""},
+	{"gemini-free", "gemini-2.5-flash", regimeKeyless, ""},
+	{"gemini-free", "gemini-2.0-flash-thinking", regimeKeyless, ""},
+	{"gptme", "gpt-6-luna", regimeKeyless, ""},
+	{"gptme", "gpt-6-1-terra", regimeKeyless, ""},
 }
 
 var (
