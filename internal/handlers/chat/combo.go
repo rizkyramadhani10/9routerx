@@ -98,39 +98,6 @@ func contentHasText(content jsontext.Value) bool {
 	return false
 }
 
-// visionProviders lists providers known to support vision/image input.
-var visionProviders = map[string]bool{
-	"openai":      true,
-	"anthropic":   true,
-	"claude":      true,
-	"gemini":      true,
-	"antigravity": true,
-	"xai":         true,
-	"mistral":     true,
-	"groq":        true,
-	"openrouter":  true,
-}
-
-// pdfProviders lists providers known to support PDF/document input.
-var pdfProviders = map[string]bool{
-	"openai":      true,
-	"anthropic":   true,
-	"claude":      true,
-	"gemini":      true,
-	"antigravity": true,
-}
-
-// modelHasCapability checks if a model (from a "provider/model" entry) supports
-// the given capability. Returns true when uncertain (optimistic default).
-func modelHasCapability(modelEntry string, cap string) bool {
-	provider := modelEntry
-	if idx := strings.Index(modelEntry, "/"); idx >= 0 {
-		provider = modelEntry[:idx]
-	}
-
-	return capabilityFlag(providers.GetCapabilitiesForModel(provider, modelEntry), cap)
-}
-
 // DetectRequiredCapabilities extracts the capabilities a request needs.
 //
 // Modalities (vision/pdf/audioInput/videoInput) are scanned only on the current
@@ -730,6 +697,8 @@ func (h *ChatHandler) routeComboModels(ctx context.Context, body []byte, comboMo
 		return ctx, h.applyResetAwareRouting(ctx, comboModels)
 	case "lkgp":
 		return ctx, h.applyLKGPRouting(ctx, comboModels)
+	case "complexity":
+		return ctx, h.applyComplexityRouting(body, comboModels)
 	}
 	if h.comboRespectsStoredOrder(comboName) {
 		return ctx, slices.Clone(comboModels)
@@ -749,6 +718,22 @@ func (h *ChatHandler) handleComboFallbackWithVisited(ctx context.Context, cw *co
 
 	var settings, _ = h.Repo.GetSettings()
 
+	// B7 context-window fallback (nil when the knob is off = never reroute, the
+	// historical path). Read once per pass: the request's estimated token count
+	// and the opt-in flag.
+	var ctxFallback *ctxWindowFallbackConfig
+	if settings != nil && settings.ContextWindowFallbackEnabled {
+		ctxFallback = &ctxWindowFallbackConfig{estTokens: estimatePromptTokens(body)}
+	}
+
+	// B2 quota-wait config (nil when the knob is off = fail-fast, the historical
+	// path). Read once per pass, not per attempt.
+	var quotaWait *quotaWaitConfig
+	if settings != nil && settings.QuotaWaitEnabled {
+		qw := &quotaWaitConfig{maxWait: time.Duration(settings.QuotaWaitMaxSeconds) * time.Second}
+		quotaWait = qw
+	}
+
 	// 1. Apply combo rotation strategy first. The smart strategy orders the
 	// models itself (System One evaluation + session stickiness) and carries
 	// its routing state on the context for the failure loop below.
@@ -759,6 +744,12 @@ func (h *ChatHandler) handleComboFallbackWithVisited(ctx context.Context, cw *co
 	// ranking (by task suitability and quota allowance respectively), so honoring
 	// stored order would defeat the evaluation they exist to perform.
 	ctx, models := h.routeComboModels(ctx, body, comboModels, strategy, comboName, stickyLimit)
+
+	// B7 context-window fallback (default OFF): when the knob is on and the
+	// estimated request size overflows the leading candidate's window, rotate
+	// the first-fitting candidate to the front. Off = never reroute, the
+	// historical byte-identical path.
+	models = h.reorderForContextWindow(ctxFallback, models)
 
 	// 2. Auto-capability-switch: float models that satisfy the request's required capabilities to the front.
 	// This ensures that if the rotated model lacks required capabilities (e.g., vision), a capable model overrides it.
@@ -778,6 +769,17 @@ func (h *ChatHandler) handleComboFallbackWithVisited(ctx context.Context, cw *co
 	for attempt := 0; attempt < 2; attempt++ {
 		if attempt > 0 {
 			wait := retry.wait()
+			// B2 quota-wait (default OFF): when every connection is
+			// quota-exhausted and the operator opted in, hold the request until
+			// the earliest known reset (bounded by quotaWaitMaxSeconds, default
+			// 60s) instead of handing back a hard 429. Off, a reset beyond the
+			// budget, or no reset reported -> wait() stays in charge, the
+			// historical byte-identical path.
+			if wait == 0 && quotaWait != nil {
+				if hold := retry.quotaWaitHold(quotaWait.maxWait, time.Now()); hold > 0 {
+					wait = hold
+				}
+			}
 			if wait == 0 {
 				break
 			}
@@ -1222,6 +1224,11 @@ func (h *ChatHandler) handleMessagesComboFallbackWithVisited(ctx context.Context
 	// combo models must not re-select them (same account = same 429 quota).
 	var excludeIDs []string
 	var models []string
+	// B2 quota-wait config (nil when the knob is off = fail-fast). Read once.
+	var quotaWait *quotaWaitConfig
+	if settings, _ := h.Repo.GetSettings(); settings != nil && settings.QuotaWaitEnabled {
+		quotaWait = &quotaWaitConfig{maxWait: time.Duration(settings.QuotaWaitMaxSeconds) * time.Second}
+	}
 	ctx, models = h.routeComboModels(ctx, bodyJSON, comboModels, strategy, comboName, stickyLimit)
 	if required := DetectRequiredCapabilities(bodyJSON); len(required) > 0 {
 		reordered := ReorderByCapabilities(models, required)
@@ -1236,6 +1243,17 @@ func (h *ChatHandler) handleMessagesComboFallbackWithVisited(ctx context.Context
 	for attempt := 0; attempt < 2; attempt++ {
 		if attempt > 0 {
 			wait := retry.wait()
+			// B2 quota-wait (default OFF): when every connection is
+			// quota-exhausted and the operator opted in, hold the request until
+			// the earliest known reset (bounded by quotaWaitMaxSeconds, default
+			// 60s) instead of handing back a hard 429. Off, a reset beyond the
+			// budget, or no reset reported -> wait() stays in charge, the
+			// historical byte-identical path.
+			if wait == 0 && quotaWait != nil {
+				if hold := retry.quotaWaitHold(quotaWait.maxWait, time.Now()); hold > 0 {
+					wait = hold
+				}
+			}
 			if wait == 0 {
 				break
 			}
@@ -1650,22 +1668,29 @@ func (h *ChatHandler) comboLockRetryable(ctx context.Context, excludeIDs *[]stri
 		_ = h.Repo.LockConnectionModel(connID, model, cooldownSec, cls.NewBackoffLevel)
 	}
 
-	// Account-scoped cooldown alongside the per-model locks, so the selector
-	// can skip this account before spending a request (upstream applyErrorState).
-	// Only lock if error is account-scoped, not model-scoped (e.g. 401 auth issues),
-	// so unrelated models stay available.
+	// The per-model lock above is the only durable state a combo member writes.
+	// This loop used to ALSO park the account with LockConnectionRateLimit when
+	// the error was not model-scoped; with several combo members sharing one
+	// provider that removed the connection from every later request until the
+	// TTL expired, so an account that had recovered stayed dead (the reported
+	// "combo mati"). Upstream's combo loop writes no account lock at all — the
+	// accountFallback lane does, and this is not that lane. Pass-scoped
+	// exclusion below is what moves the request along; per-model locks keep the
+	// backoff honest. The single-provider failover lane keeps its own
+	// account-wide cooldown, which is the documented contract there.
+	// Only record when the error is model-scoped (e.g. 401 auth issues), so the
+	// dashboard shows why without implying an account outage.
 	if isModelScopedError(ue.StatusCode, extractErrorText(ue.Body), model, ue.Body) {
 		if recErr := h.Repo.RecordConnectionScopedError(connID, model, "chat", ue.StatusCode, extractErrorText(ue.Body), cls.NewBackoffLevel); recErr != nil {
 			log.Warn("combo", "record connection error failed", "conn", connID, "error", recErr)
 		}
 	} else {
-		until := time.Now().UTC().Add(time.Duration(cooldownSec) * time.Second)
-		if err := h.Repo.LockConnectionRateLimit(connID, until, cls.NewBackoffLevel, ue.StatusCode, extractErrorText(ue.Body)); err != nil {
-			log.Warn("combo", "rate limit lock failed", "conn", connID, "error", err)
+		if recErr := h.Repo.RecordConnectionScopedError(connID, model, "chat", ue.StatusCode, extractErrorText(ue.Body), cls.NewBackoffLevel); recErr != nil {
+			log.Warn("combo", "record connection error failed", "conn", connID, "error", recErr)
 		}
 	}
 	*excludeIDs = append(*excludeIDs, connID)
-	log.Warn("combo", "locked on retryable error", "provider", provider, "model", model, "lockKey", lockKey, "conn", connID, "status", ue.StatusCode, "cooldown_s", cooldownSec)
+	log.Warn("combo", "excluded on retryable error (no account lock)", "provider", provider, "model", model, "lockKey", lockKey, "conn", connID, "status", ue.StatusCode, "cooldown_s", cooldownSec)
 }
 
 // ---- Fusion (parallel fan-out + judge synthesis) ----

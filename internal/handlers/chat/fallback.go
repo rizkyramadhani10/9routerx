@@ -11,6 +11,7 @@ import (
 	"9routerx/proxy/internal/providers"
 	"9routerx/proxy/internal/proxy/executor"
 	"9routerx/proxy/internal/resilience"
+	"9routerx/proxy/internal/reversiblerecall"
 	"9routerx/proxy/internal/securitylog"
 	"9routerx/proxy/internal/thinking"
 	"9routerx/proxy/internal/tokensaver"
@@ -40,6 +41,14 @@ const StatusClientClosedRequest = 499
 // Single-sourced so the combo and account-fallback paths cannot drift apart.
 const clientClosedBody = `{"error":{"message":"client closed request","type":"client_closed_request","code":499}}`
 
+// reversibleRecallStore returns the process-wide store that backs B10 reversible
+// compaction. It is created on first use and shared across requests so a marker
+// written on an earlier turn still resolves on a later one carrying the same
+// context (the get_original_context(id) recall contract).
+func reversibleRecallStore() *reversiblerecall.Store {
+	return reversiblerecall.Shared()
+}
+
 // borrowZenKeyForGo returns the identity and key of an active opencode-zen
 // connection for the paid go lane, which shares the same backend account.
 // Only used when no go connection exists at all; resolution goes through the
@@ -62,6 +71,30 @@ func (h *ChatHandler) borrowZenKeyForGo(ctx context.Context, model string) (conn
 }
 
 // handleAccountFallback attempts to forward a request with automatic account fallback.
+// clearLocksOnSuccess drops the locks a successful upstream call proved stale:
+// the per-model lock, the account-scoped cooldown, and the backoff escalation.
+// It records nothing, so it is safe to run for a dashboard probe as well as for
+// real traffic — which is the whole point: a probe that proves a model alive
+// has to free the operator traffic parked behind that same lock.
+func (h *ChatHandler) clearLocksOnSuccess(provider, model, connectionID string) {
+	if connectionID == "" {
+		return
+	}
+	lockKey := canonicalLockModel(provider, model)
+	if unlockErr := h.Repo.UnlockConnectionModel(connectionID, lockKey); unlockErr != nil {
+		log.Warn("fallback", "unlock failed", "provider", provider, "model", lockKey, "error", unlockErr)
+	}
+	if lockKey != model {
+		_ = h.Repo.UnlockConnectionModel(connectionID, model)
+	}
+	// A served request also clears the account-scoped cooldown, so an
+	// account that recovered is not kept out of rotation until the
+	// cooldown expires on its own.
+	if clearErr := h.Repo.ClearConnectionRateLimit(connectionID); clearErr != nil {
+		log.Warn("fallback", "rate limit clear failed", "conn", connectionID, "error", clearErr)
+	}
+}
+
 func (h *ChatHandler) handleAccountFallback(
 	ctx context.Context,
 	w http.ResponseWriter,
@@ -659,6 +692,28 @@ type forwardRequestParams struct {
 	Endpoint          string
 }
 
+// chatTraceStatus picks the status recorded on the request trace for a failed
+// forward. errors.As (not a type assertion) is load-bearing: fwdErr may wrap an
+// *upstreamError, and a bare assertion would miss the wrapped case and record
+// the generic "error" instead of the provider's HTTP status.
+func chatTraceStatus(ctx context.Context, fwdErr error, completed bool) string {
+	if completed {
+		return strconv.Itoa(http.StatusOK)
+	}
+	if isClientCanceled(ctx, fwdErr) {
+		return strconv.Itoa(StatusClientClosedRequest)
+	}
+	var zc *internalproxy.ZeroContentError
+	if errors.As(fwdErr, &zc) {
+		return strconv.Itoa(http.StatusOK)
+	}
+	var ue *upstreamError
+	if errors.As(fwdErr, &ue) && ue.StatusCode > 0 {
+		return strconv.Itoa(ue.StatusCode)
+	}
+	return "error"
+}
+
 func (h *ChatHandler) tryForwardWithConnection(f forwardRequestParams) error {
 	ctx, w := f.Ctx, f.W
 	provider, model := f.Provider, f.Model
@@ -802,7 +857,17 @@ func (h *ChatHandler) tryForwardWithConnection(f forwardRequestParams) error {
 		if sq, ok := connData.ProviderSpecificData["contextSqueezer"].(bool); ok && sq {
 			cw, _ := h.declaredTokenLimitsFor(provider, model)
 			if cw > 0 {
-				if squeezed, changed, _ := translator.SqueezeContextRequestBody(pipedBody, translator.SqueezeOptions{ContextWindow: cw}); changed {
+				opts := translator.SqueezeOptions{ContextWindow: cw}
+				// B10 reversible compaction (default OFF): when the operator
+				// opted in, oversized turns are parked in a TTL store under a
+				// [9rx-ref:id] marker and a get_original_context(id) tool call
+				// fetches the original bytes back, instead of losing them for
+				// good. Off = the historical permanent squeezer, byte-identical.
+				if settings, sErr := h.Repo.GetSettings(); sErr == nil && settings != nil && settings.ReversibleCompaction {
+					opts.Reversible = true
+					opts.Store = reversibleRecallStore()
+				}
+				if squeezed, changed, _ := translator.SqueezeContextRequestBody(pipedBody, opts); changed {
 					pipedBody = squeezed
 				}
 			}
@@ -1346,17 +1411,8 @@ func (h *ChatHandler) tryForwardWithConnection(f forwardRequestParams) error {
 		clearRouteHeaders(w)
 	}
 
-	status := "error"
 	var zc *internalproxy.ZeroContentError
-	if completed {
-		status = strconv.Itoa(http.StatusOK)
-	} else if isClientCanceled(ctx, fwdErr) {
-		status = strconv.Itoa(StatusClientClosedRequest)
-	} else if errors.As(fwdErr, &zc) {
-		status = strconv.Itoa(http.StatusOK)
-	} else if ue, ok := fwdErr.(*upstreamError); ok && ue.StatusCode > 0 {
-		status = strconv.Itoa(ue.StatusCode)
-	}
+	status := chatTraceStatus(ctx, fwdErr, completed)
 	tracing.Record(tracing.Span{
 		Provider:   provider,
 		Model:      model,
@@ -1375,23 +1431,16 @@ func (h *ChatHandler) tryForwardWithConnection(f forwardRequestParams) error {
 		// the daily totals counted a token bill that was never metered
 		// (#280). Every other probe side effect here is already gated on the
 		// context; this is the one that was not.
+		// A passing probe reached the provider for real, so it must clear the
+		// locks it just proved stale — BEFORE the early return below. The probe
+		// used to return first, so a green "Test model" badge cleared nothing
+		// and user traffic stayed parked behind a lock the dashboard no longer
+		// reported (L-1). clearLocksOnSuccess is side-effect free of usage
+		// recording: probe writes stay gated further down.
+		h.clearLocksOnSuccess(provider, model, connectionID)
 		if handlerutil.IsProbeContext(ctx) {
 			fwdErr = nil
 			return nil
-		}
-		// Clear any existing model lock on success (matching Next.js clearAccountError).
-		lockKey := canonicalLockModel(provider, model)
-		if unlockErr := h.Repo.UnlockConnectionModel(connectionID, lockKey); unlockErr != nil {
-			log.Warn("fallback", "unlock failed", "provider", provider, "model", lockKey, "error", unlockErr)
-		}
-		if lockKey != model {
-			_ = h.Repo.UnlockConnectionModel(connectionID, model)
-		}
-		// A served request also clears the account-scoped cooldown, so an
-		// account that recovered is not kept out of rotation until the
-		// cooldown expires on its own.
-		if clearErr := h.Repo.ClearConnectionRateLimit(connectionID); clearErr != nil {
-			log.Warn("fallback", "rate limit clear failed", "conn", connectionID, "error", clearErr)
 		}
 		// A served request proves the account is usable again, so drop any
 		// cached quota block rather than leaving it to expire on its own.
@@ -1632,8 +1681,13 @@ func (h *ChatHandler) applyTokenSavers(ctx context.Context, body []byte, claudeN
 			}
 		}
 	}
-	// Headroom runs after the in-process savers and before the global prompt, so
-	// it never sees the prompt this process is about to add.
+	// Headroom runs after the in-process savers and before the GLOBAL prompt.
+	// It therefore DOES receive the style prompts injected above (caveman,
+	// ponytail, adhd, antislop) as part of the messages it forwards, and it
+	// also sees RTK-compressed tool output — the double-compress path is
+	// deliberate: every guard still runs, so the only cost is compounding
+	// lossiness. What it never sees is the global prefix/suffix prompt added
+	// below, which is appended after headroom returns.
 	//
 	// The client is built per call rather than cached on the handler: the proxy
 	// URL is an operator setting that can change while requests are in flight,

@@ -153,7 +153,11 @@ func (h *ChatHandler) forwardRequest(
 			return h.handleJSONResponse(ctx, w, resp.Body, translateResponse, metrics)
 		}
 		// Wrap with SSE stall detection
-		stallReader := internalproxy.NewStallReaderWithContext(ctx, resp.Body, cfg.ResolveStallTimeout(internalproxy.ResolveDefaultStallTimeout()), "upstream")
+		// Free-tier providers get the tighter stall budget instead of the
+		// six-minute default, which used to hold a slot and the fallback chain
+		// hostage on an idle free stream (BP-1).
+		stallTimeout := internalproxy.ResolveStallTimeoutForProviderModel(cfg, provider, translator.RequestedModelFromContext(ctx))
+		stallReader := internalproxy.NewStallReaderWithContext(ctx, resp.Body, stallTimeout, "upstream")
 		bodyCloser = stallReader
 		if upstreamClaude && clientClaude {
 			// Claude client on a Claude upstream: the frames are already the
@@ -400,6 +404,7 @@ func (h *ChatHandler) handleStreamResponse(ctx context.Context, w http.ResponseW
 				}
 			}
 		}
+		storeStreamCache(ctx, h, metrics)
 		return nil
 	}
 
@@ -481,6 +486,7 @@ func (h *ChatHandler) handleStreamResponse(ctx context.Context, w http.ResponseW
 	if usage := translator.GetStreamUsage(sessionKey); usage != nil {
 		translator.SetUsage(ctx, usage)
 	}
+	storeStreamCache(ctx, h, metrics)
 	return err
 }
 

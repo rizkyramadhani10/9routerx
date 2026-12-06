@@ -416,6 +416,8 @@ export interface Settings {
   semanticCacheEnabled?: boolean
   semanticCacheTTL?: number
   semanticCacheMaxEntries?: number
+  /** A8: auto-group the combo model picker by capability (vision/reasoning/general). */
+  comboCapabilityGrouping?: boolean
   autoUpdate?: boolean
   /**
    * "Check updates" toggle (default ON server-side): governs the version check
@@ -2195,7 +2197,7 @@ export const api = {
    * model the provider still publishes. Omitting the provider syncs them all.
    */
   syncProviderModels: (provider?: string) =>
-    request<{ success: boolean; provider: string; synced: number; failed: number; revived: number; lastError?: string }>(
+    request<{ success: boolean; provider: string; synced: number; failed: number; revived: number; added?: number; lastError?: string }>(
       `/api/models/sync${provider ? `?provider=${encodeURIComponent(provider)}` : ''}`,
       { method: 'POST' },
     ),

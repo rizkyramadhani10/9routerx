@@ -191,6 +191,10 @@ func (h *DashboardHandler) HandleUpdateCombo(w http.ResponseWriter, r *http.Requ
 		// update the other fields follow. Zero clears it.
 		BudgetLimitUsd *float64 `json:"budgetLimitUsd"`
 		BudgetPeriod   string   `json:"budgetPeriod"`
+		// UpdatedAt is the optional optimistic-lock version (A11). When the
+		// client sends it, an edit is blocked with 409 if the stored updatedAt
+		// differs (someone else saved in between). Absent = off (save directly).
+		UpdatedAt string `json:"updatedAt"`
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
 		handlerutil.WriteJSONError(w, http.StatusBadRequest, "invalid JSON")
@@ -204,6 +208,14 @@ func (h *DashboardHandler) HandleUpdateCombo(w http.ResponseWriter, r *http.Requ
 	}
 	if existing == nil {
 		handlerutil.WriteJSONError(w, http.StatusNotFound, "combo not found")
+		return
+	}
+	// Optimistic lock (A11): when the editor sent an updatedAt version and it
+	// differs from the row's current updatedAt, someone else saved in between.
+	// Block with 409 instead of silently overwriting that edit. Absent = off.
+	if comboVersionConflicts(req.UpdatedAt, existing.UpdatedAt) {
+		handlerutil.WriteJSONError(w, http.StatusConflict,
+			"combo was modified by another session; reload and retry")
 		return
 	}
 
@@ -287,8 +299,16 @@ func (h *DashboardHandler) HandleUpdateCombo(w http.ResponseWriter, r *http.Requ
 	if name != existing.Name && h.guardNameCollision(w, nsCombo, name) {
 		return
 	}
-	if err := h.Repo.UpdateCombo(id, name, kind, modelsJSON, strategy); err != nil {
+	updated, err := h.Repo.UpdateComboIfVersion(r.Context(), id, req.UpdatedAt, name, kind, modelsJSON, strategy)
+	if err != nil {
 		handlerutil.WriteJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !updated {
+		// The row's updatedAt moved between our read and the write: another
+		// editor saved in between. Surface 409 instead of silently overwriting.
+		handlerutil.WriteJSONError(w, http.StatusConflict,
+			"combo was modified by another session; reload and retry")
 		return
 	}
 	if req.BudgetLimitUsd != nil {

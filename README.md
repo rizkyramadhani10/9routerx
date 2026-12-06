@@ -1,6 +1,6 @@
 <div align="center">
 
-![9RouterX — Local AI Router, LLM Gateway, and Token Saver Single Binary](docs/9routerx-readme-hero-motion.gif)
+![9RouterX — Local AI Router, LLM Gateway, and Token Saver Single Binary](docs/diagrams/readme-hero.svg)
 
 # 9RouterX — FREE AI Router & Token Saver (Single Binary)
 
@@ -35,6 +35,8 @@ If 9RouterX helps your workflow, please give the repository a star — it helps 
 
 ## Why 9RouterX?
 
+![9RouterX at a glance: 394 providers, 245 free models, 24 keyless, 13 combo strategies, 20-40% token savings, 14 MCP tools](docs/diagrams/readme-hero.svg)
+
 AI-assisted software engineering workflows suffer from fragmented monthly subscriptions, sudden upstream rate limits, runaway token billing, and bloated CLI tool context windows. 9RouterX resolves these operational bottlenecks locally at the gateway layer before requests leave your machine:
 
 * **Unused Monthly Quotas & Rate-Limit Interruptions → Smart 3-Tier Cascade (`Subscription → Cheap → Free`):** Stop losing unused monthly subscription credits or hitting `429 Too Many Requests` in the middle of a complex multi-file refactor. 9RouterX prioritizes your active **Subscription** tier first (via connected OAuth accounts or web-cookie sessions), overflows seamlessly to **Cheap API** providers (such as DeepSeek, Groq, Fireworks, or Nebius), and automatically falls back to **Free-Tier / Keyless** models (`245 free models across 37 providers`, including `24 keyless models`) when primary limits are exhausted.
@@ -53,7 +55,7 @@ AI-assisted software engineering workflows suffer from fragmented monthly subscr
 | **GitHub Stars (Nov 14, 2026)** | 68 | 32,422 | 87,366 |
 | **Language / Runtime** | **Go, single native binary + Svelte 5 dashboard** | JavaScript / Node.js + Next.js | TypeScript / Node.js |
 | **Installation Footprint** | **One native binary (~48 MB linux-amd64), zero runtime dependencies** | `npm i -g 9router` (6 deps, requires Node.js runtime) | npm (~105 deps) / Docker / pnpm |
-| **Supported Providers** | **<!-- GEN:PROVIDERCOUNT total -->394<!-- /GEN -->** (`<!-- GEN:PROVIDERCOUNT apikey -->317<!-- /GEN --> API` · `<!-- GEN:PROVIDERCOUNT oauth -->35<!-- /GEN --> OAuth` · `<!-- GEN:PROVIDERCOUNT freeAll -->31<!-- /GEN --> free` · `<!-- GEN:PROVIDERCOUNT webCookie -->11<!-- /GEN --> cookie`) | 40+ | 375–380 (150+ free) |
+| **Supported Providers** | **<!-- GEN:PROVIDERCOUNT total -->394<!-- /GEN -->** (<!-- GEN:PROVIDERCOUNT apikey -->317<!-- /GEN --> `API` · <!-- GEN:PROVIDERCOUNT oauth -->35<!-- /GEN --> `OAuth` · <!-- GEN:PROVIDERCOUNT freeAll -->31<!-- /GEN --> `free` · <!-- GEN:PROVIDERCOUNT webCookie -->11<!-- /GEN --> `cookie`) | 40+ | 375–380 (150+ free) |
 | **Cataloged Free Models** | **245 across 37 providers (24 keyless)** | 100+ | 1,400+ models (~1.62B free tokens/mo) |
 | **Embedded Dashboard** | **Svelte 5 + Vite + Tailwind 4, embedded in binary** | Next.js React web app | Desktop / PWA |
 | **Database Engine** | **Embedded SQLite, drop-in schema-compatible** | Same SQLite schema | SQLite |
@@ -85,6 +87,8 @@ The architectural difference manifests in day-to-day operations (*on paper throu
 
 ## System Architecture
 
+![9RouterX request flow: 3-tier cascade from your AI coding client through the gateway to Subscription, Cheap API, or Free/Keyless upstreams](docs/diagrams/request-flow.svg)
+
 ```text
   AI Coding Clients (Claude Code, Cursor, Codex, Cline, OpenCode, Gemini CLI, OpenClaw)
                                            │
@@ -112,6 +116,8 @@ The architectural difference manifests in day-to-day operations (*on paper throu
         <!-- GEN:PROVIDERCOUNT webCookie -->11<!-- /GEN --> Web Cookie Providers      (DeepSeek, Groq...)     37 Providers (24 Keyless)
 ```
 
+![9RouterX combo strategies: 13 routing strategies including fallback, round-robin, sticky TTL, capacity, fusion and quota-aware variants](docs/diagrams/combo-strategies.svg)
+
 ## Key Features
 
 | Feature Group | Capabilities & Internal Modules |
@@ -126,6 +132,8 @@ The architectural difference manifests in day-to-day operations (*on paper throu
 | **Cache & Performance** | **Semantic Cache** (`internal/semanticcache`) for vector-matched query deduplication, upstream **Prompt Cache** optimization (`internal/promptcache`), **Cache-Aware Sticky TTL** (reduces cached input costs by up to ~90%), and high-throughput **FastJSON** serialization (`internal/fastjson`). |
 | **Observability** | **Extended Logging + Payload Inspector**, custom usage analytics windows (`12h`, `14d`, custom date ranges), Tremor-inspired data visualizations (`bits-ui` + `layerchart`), distributed **Tracing** (`internal/tracing`, `internal/observ`), **Uptime** monitoring (`internal/uptime`), **Security Log**, multi-target **Webhooks + Notifications** (`internal/notifications`), and **Telegram Bot** alerts (`internal/telegram`). |
 | **Infra & Extras** | **Single Go Binary** across 5 OS/arch targets, background daemon CLI (`start`/`stop`/`restart`/`status`/`logs`), one-command migration (`9routerx service take-over`), Docker container (`ghcr.io`), desktop **Tray App**, built-in **Tunnel** (`internal/tunnel`), self-**Updater** (`internal/updater`), encrypted **Sync Bundle** backup/restore (`internal/syncbundle`), **TLS Stealth** (`internal/tlsstealth`), **MITM Traffic Inspection** (`internal/mitm`), **MCP Server** (`internal/mcpserver`), **A2A Protocol** (`internal/a2a`), and **Media TTS/STT**. |
+
+![9RouterX token saver pipeline: raw tool output flows through RTK compression, per-tool filters, GCF headroom and context squeezing to cut 20-40% of tokens](docs/diagrams/token-saver-pipeline.svg)
 
 ### Current routing and management additions
 
@@ -265,6 +273,23 @@ docker run -d \
 | Variable | Effect |
 | :--- | :--- |
 | `9ROUTERX_GOMEMLIMIT` | Optional soft Go heap limit in byte syntax (`512MiB`, `1.5GiB`). Unset keeps the Go default. Invalid values are logged and ignored at startup. |
+| `SEMANTIC_CACHE_MAX_BYTES` | Soft ceiling on the semantic cache store in bytes (`64MiB` default). Trims the oldest entries past it. |
+| `9ROUTERX_MAX_REQUEST_BODY_BYTES` | Global ceiling on JSON API request bodies in bytes (`10MB` default). Raises the chat/embeddings limit; media endpoints keep their own larger ceiling. Unset keeps the `10MB` default. |
+| `SEMANTIC_CACHE_MAX_ENTRY_BYTES` | Per-entry ceiling on the semantic cache (`512KiB` default). Larger entries are not stored. |
+| `STREAM_STALL_TIMEOUT_MS` | Idle budget for an SSE stream before it is closed as stalled (`360000` = 6m default). Free-tier models instead stop after the 120s free-tier budget. `9ROUTERX_STREAM_STALL_TIMEOUT_MS` / `NINEROUTER_STREAM_STALL_TIMEOUT_MS` are legacy spellings of the same knob; the first one set wins. |
+| `SEAT_ATTEMPT_BUDGET_MS` | Overall budget in milliseconds for seat-attempt retries (`0` = policy default). `9ROUTERX_SEAT_ATTEMPT_BUDGET_MS` is the `9ROUTERX_`-prefixed spelling. |
+| `ROUTE_HEADERS` | Optional extra headers attached to every upstream route call (JSON object). |
+| `URL` | Optional override of the URL a CLI tool points at in the CLI-tools panel. |
+| `SERVICE_BACKEND` | Optional backend selector for the systemone lane. |
+| `9ROUTERX_REQUEST_REDACTION` | Redact sensitive values (bearer tokens, API keys) from the stored request-detail log. Unset = full detail stored (default). |
+| `9ROUTERX_RESPONSE_COMPRESSION` | Gzip-compress non-streaming responses when the client sends `Accept-Encoding: gzip`. Unset = no compression (default). |
+| `9ROUTERX_REFRESH_DEFERRAL` | Defer an OAuth token refresh so it does not block the first request (a caller with a still-valid token proceeds). Unset = blocking refresh (default). |
+| `9ROUTERX_RESPONSES_RECOVERY` | Retry once with a repaired tool-call payload when the Codex `/responses` lane reports a malformed tool call. Unset = single attempt (default). |
+| `9ROUTERX_CACHE_ALIGN` | Stable-sort the request `tools` array by name before dispatch so logically identical requests carry an identical prompt prefix (improves provider prompt-cache hits). Unset = tools left in arrival order (default). |
+| `9ROUTERX_STREAMING_SEMANTIC_CACHE` | Serve a semantic-cache hit for streaming requests (replayed event-by-event). Unset = streaming bypasses the semantic cache (default). |
+| `9ROUTERX_GUARDRAIL_CHAIN` | Run every matching guardrail policy across the scope chain in order (strictest action wins) instead of only the most-specific one. Unset = single-guardrail behaviour (default). |
+| `9ROUTERX_TOOL_CATALOG_SHRINK` | Compress the `tools` array on a chat request (strip long descriptions/examples, keep every constraint) to cut the token prefix. Unset = catalog sent as-is (default). |
+
 ## Screenshots
 
 Every screen ships in dark and light themes, at desktop and mobile widths. The
@@ -302,25 +327,23 @@ full gallery — with per-page commentary — lives on the wiki's
 <td align="center" width="150"><img src="web/public/providers/copilot.png" width="60" height="60" alt="GitHub Copilot"/><br/><b>GitHub Copilot</b></td>
 <td align="center" width="150"><img src="web/public/providers/copilot.png" width="60" height="60" alt="Claude Cowork (Claude)"/><br/><b>Claude Cowork</b></td>
 <td align="center" width="150"><img src="web/public/providers/kilocode.png" width="60" height="60" alt="Kilo Code"/><br/><b>Kilo Code</b></td>
+<td align="center" width="150"><img src="web/public/providers/kiro.png" width="60" height="60" alt="Kiro"/><br/><b>Kiro</b></td>
 </tr>
 <tr>
-<td align="center" width="150"><img src="web/public/providers/kiro.png" width="60" height="60" alt="Kiro"/><br/><b>Kiro</b></td>
 <td align="center" width="150"><img src="web/public/providers/hermes.png" width="60" height="60" alt="Hermes Agent"/><br/><b>Hermes Agent</b></td>
 <td align="center" width="150"><img src="web/public/providers/deepseek-tui.png" width="60" height="60" alt="DeepSeek TUI"/><br/><b>DeepSeek TUI</b></td>
-</tr>
-<tr>
 <td align="center" width="150"><img src="web/public/providers/grok-cli.png" width="60" height="60" alt="Grok Build"/><br/><b>Grok Build</b></td>
 <td align="center" width="150"><img src="web/public/providers/jcode.png" width="60" height="60" alt="jcode"/><br/><b>jcode</b></td>
+</tr>
+<tr>
 <td align="center" width="150"><img src="web/public/providers/pi.png" width="60" height="60" alt="Pi"/><br/><b>Pi</b></td>
 <td align="center" width="150"><img src="web/public/providers/omp.png" width="60" height="60" alt="Oh My Pi (omp)"/><br/><b>Oh My Pi (omp)</b></td>
-</tr>
-<tr>
 <td align="center" width="150"><img src="web/public/providers/crush.png" width="60" height="60" alt="Crush"/><br/><b>Crush</b></td>
 <td align="center" width="150"><img src="web/public/providers/forge.png" width="60" height="60" alt="Forge"/><br/><b>Forge</b></td>
-<td align="center" width="150"><img src="web/public/providers/smelt.svg" width="60" height="60" alt="Smelt"/><br/><b>Smelt</b></td>
-<td align="center" width="150"><img src="web/public/providers/codewhale.svg" width="60" height="60" alt="CodeWhale"/><br/><b>CodeWhale</b></td>
 </tr>
 <tr>
+<td align="center" width="150"><img src="web/public/providers/smelt.svg" width="60" height="60" alt="Smelt"/><br/><b>Smelt</b></td>
+<td align="center" width="150"><img src="web/public/providers/codewhale.svg" width="60" height="60" alt="CodeWhale"/><br/><b>CodeWhale</b></td>
 <td align="center" width="150"><img src="web/public/providers/qwen.png" width="60" height="60" alt="Qwen Code"/><br/><b>Qwen Code</b></td>
 <td align="center" width="150"><img src="web/public/providers/opendesign.png" width="60" height="60" alt="OpenDesign"/><br/><b>OpenDesign</b></td>
 </tr>
@@ -365,6 +388,8 @@ export GEMINI_API_KEY="sk-YOUR-KEY"
 ```
 
 ## Free AI Providers and Keyless Models Catalog
+
+![9RouterX free-tier budget: 245 free models across 37 providers tracked by daily, monthly, credit, one-time and uncapped quota regimes](docs/diagrams/free-tier-budget.svg)
 
 9RouterX includes a built-in catalog of **245 free models across 37 providers** (verified in `freemodels.go`), featuring **24 cataloged keyless models** (`antigravity`, `opencode`, `blackbox`) without a user-supplied upstream API key. Antigravity requires Google OAuth login once (free); OpenCode offers zero-login access. Gemini Web requires a browser login/session cookie.
 
@@ -467,7 +492,7 @@ Factual capability matrix comparing **9RouterX**, upstream **9router-go**, and t
 | **Default Port** | **`20128`** | `20128` | `20128` |
 | **Database Compatibility** | **Drop-in `DATA_DIR/db/data.sqlite` sharing** | `DATA_DIR/db/data.sqlite` | `~/.9router/db/data.sqlite` |
 | **Embedded Dashboard** | **Svelte 5 + Vite + Tailwind 4 (`shadcn-svelte` + `layerchart`)** | Embedded Web UI | Next.js React Web App |
-| **Supported Providers** | **<!-- GEN:PROVIDERCOUNT total -->394<!-- /GEN --> Providers (`<!-- GEN:PROVIDERCOUNT apikey -->317<!-- /GEN --> API` · `<!-- GEN:PROVIDERCOUNT oauth -->35<!-- /GEN --> OAuth` · `<!-- GEN:PROVIDERCOUNT freeAll -->31<!-- /GEN --> Free` · `<!-- GEN:PROVIDERCOUNT webCookie -->11<!-- /GEN --> Cookie`)** | Core Provider Subset | Core JS Providers |
+| **Supported Providers** | **<!-- GEN:PROVIDERCOUNT total -->394<!-- /GEN --> Providers (<!-- GEN:PROVIDERCOUNT apikey -->317<!-- /GEN --> `API` · <!-- GEN:PROVIDERCOUNT oauth -->35<!-- /GEN --> `OAuth` · <!-- GEN:PROVIDERCOUNT freeAll -->31<!-- /GEN --> `Free` · <!-- GEN:PROVIDERCOUNT webCookie -->11<!-- /GEN --> `Cookie`)** | Core Provider Subset | Core JS Providers |
 | **Cataloged Free Models** | **245 Free Models across 37 Providers (24 Keyless)** | Static Subset | Manual Configuration |
 | **Token Saver Suite** | **20–40% RTK Compression, 50+ Tool Filters, GCF Headroom, Context Squeezer, Tool Repair** | Not Included | Not Included |
 | **Per-Key Governance** | **Daily Cost Cutoff, Request Limits, IP Whitelist, Plan Templates, PII Masking** | Basic Key Auth | Basic Key Auth |
@@ -565,6 +590,10 @@ Repository references:
 - [`DATABASE.md`](DATABASE.md) — SQLite schema & operator contract
 - [`CHANGELOG.md`](CHANGELOG.md) — release history. Work merged since the last tag lives in `.changes/` fragments and is folded in at the next release; the dashboard's changelog modal shows both. Check what you are running with `9routerx version`.
 
+**Read this README in:** [English](README.md) • [Bahasa Indonesia](docs/i18n/id/README.md) • [中文](docs/i18n/zh-CN/README.md) • [日本語](docs/i18n/ja/README.md) — the main site stays English; translations cover the README and core setup docs.
+
+**VS Code extension:** use 9RouterX as a language model provider inside VS Code / Copilot Chat, with a status-bar quota indicator — published on [Open VSX](https://open-vsx.org/extension/yanstd888/9routerx) (source: [yanstd888/9routerx-vscode](https://github.com/yanstd888/9routerx-vscode)).
+
 ## Acknowledgments
 
 | Repository | Stars | Contribution to 9RouterX |
@@ -583,6 +612,30 @@ Repository references:
 | [huntabyte/shadcn-svelte](https://github.com/huntabyte/shadcn-svelte) | ![stars](https://img.shields.io/github/stars/huntabyte/shadcn-svelte?style=social) | the dashboard component layer (chart, table, tooltip, separator via bits-ui + layerchart) |
 
 9RouterX stands on this lineage — thank you to the upstream maintainers and their communities for the gateway, the port, and the ideas this project builds on. The complete three-layer ownership inventory (inherited / ported / original) lives in [ATTRIBUTION.md](ATTRIBUTION.md), and everyone whose commit landed in the repository is credited on the wiki's [**Owner & Contributors**](https://yanstd888.github.io/9routerx/team.html) page.
+
+### Research References
+
+The v1.7.0 optimisation and feature work was scoped against a set of reference
+gateways and tools. Each was read for its **approach** (we studied the pattern,
+not the code) and its license was verified from the repository's own `LICENSE`
+file. Thank you to these maintainers:
+
+| Repository | License | What it informed in v1.7.0 |
+|---|---|---|
+| [BerriAI/litellm](https://github.com/BerriAI/litellm) | MIT | budget alert, context-window fallback, retrieval-tool pattern |
+| [QuantumNous/new-api](https://github.com/QuantumNous/new-api) | AGPL-3.0 | optimistic lock, auto-grouping, i18n |
+| [yetone/magpie](https://github.com/yetone/magpie) | MIT | quota-wait, statusline |
+| [maximhq/bifrost](https://github.com/maximhq/bifrost) | Apache-2.0 | complexity routing, streaming semantic cache |
+| [tbphp/gpt-load](https://github.com/tbphp/gpt-load) | MIT | responses recovery, request redaction |
+| [JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman) | Apache-2.0 | tool-catalog compression |
+| [headroomlabs-ai/headroom](https://github.com/headroomlabs-ai/headroom) | Apache-2.0 | reversible compaction, cache-align |
+| [looplj/axonhub](https://github.com/looplj/axonhub) | Apache-2.0 | backpressure naming, AGENTS.md |
+| [router-for-me/CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) | MIT | body cap, response compression, refresh deferral, weighted scheduling |
+| [katanemo/plano](https://github.com/katanemo/plano) | Apache-2.0 | architecture context |
+
+Licenses were read from each repository's `LICENSE` file at the time of writing.
+9RouterX is an independent implementation: no source from these projects is
+copied into this repository.
 
 ## Contributors
 9RouterX stands on the work of its maintainers and every contributor whose commit landed here. Thank you.

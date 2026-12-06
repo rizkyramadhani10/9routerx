@@ -643,6 +643,7 @@ func TestAntigravityRoster_DropsUnservedModel(t *testing.T) {
 	}
 }
 
+<<<<<<< HEAD
 func TestClassifyAntigravityError(t *testing.T) {
 	// 1. TOS_VIOLATION
 	tosBody := []byte(`{"error":{"code":403,"message":"This service has been disabled in this account for violation of Terms of Service.","details":[{"reason":"TOS_VIOLATION"}]}}`)
@@ -681,5 +682,71 @@ func TestClassifyAntigravityError(t *testing.T) {
 	// 5. Non-403 status should return nil
 	if c5 := ClassifyAntigravityError(429, quotaBody); c5 != nil {
 		t.Errorf("expected nil for 429 status, got %+v", c5)
+	}
+}
+
+// TestClearAntigravityQuotaCacheFor_PurgesOnlyTarget pins BP-2: deleting a
+// connection drops its own cached quota, roster, strike block and refresh
+// timestamp, while another connection's entries survive untouched.
+func TestClearAntigravityQuotaCacheFor_PurgesOnlyTarget(t *testing.T) {
+	ClearAntigravityQuotaCache()
+	agQuotaMu.Lock()
+	agQuotaCache["conn-target"] = map[string]AntigravityModelQuota{"m": {}}
+	agQuotaCache["conn-other"] = map[string]AntigravityModelQuota{"m": {}}
+	agQuotaMu.Unlock()
+	agRosterMu.Lock()
+	agRosterCache["conn-target"] = map[string]struct{}{"m": {}}
+	agRosterMu.Unlock()
+	agWeeklyMu.Lock()
+	agWeeklyAt["conn-target"] = time.Now()
+	agWeeklyMu.Unlock()
+	agStrikeMu.Lock()
+	agStrikes["conn-target|m"] = []time.Time{time.Now()}
+	agStrikeBlocks["conn-target|m"] = time.Now().Add(15 * time.Minute)
+	agStrikeMu.Unlock()
+
+	ClearAntigravityQuotaCacheFor("conn-target")
+
+	agQuotaMu.RLock()
+	if _, ok := agQuotaCache["conn-target"]; ok {
+		t.Error("target quota entry survived purge")
+	}
+	if _, ok := agQuotaCache["conn-other"]; !ok {
+		t.Error("other connection's quota entry was purged")
+	}
+	agQuotaMu.RUnlock()
+	agRosterMu.RLock()
+	if _, ok := agRosterCache["conn-target"]; ok {
+		t.Error("target roster entry survived purge")
+	}
+	agRosterMu.RUnlock()
+	agWeeklyMu.RLock()
+	if _, ok := agWeeklyAt["conn-target"]; ok {
+		t.Error("target weekly timestamp survived purge")
+	}
+	agWeeklyMu.RUnlock()
+	agStrikeMu.Lock()
+	if _, ok := agStrikeBlocks["conn-target|m"]; ok {
+		t.Error("target strike block survived purge")
+	}
+	if _, ok := agStrikes["conn-target|m"]; ok {
+		t.Error("target strike survived purge")
+	}
+	agStrikeMu.Unlock()
+}
+
+// TestClearAntigravityQuotaCacheFor_EmptyIDIsSafe pins that an empty id is a
+// no-op rather than purging every connection.
+func TestClearAntigravityQuotaCacheFor_EmptyIDIsSafe(t *testing.T) {
+	ClearAntigravityQuotaCache()
+	agQuotaMu.Lock()
+	agQuotaCache["conn-x"] = map[string]AntigravityModelQuota{"m": {}}
+	agQuotaMu.Unlock()
+	ClearAntigravityQuotaCacheFor("")
+	agQuotaMu.RLock()
+	_, ok := agQuotaCache["conn-x"]
+	agQuotaMu.RUnlock()
+	if !ok {
+		t.Error("empty connection id purged every connection")
 	}
 }

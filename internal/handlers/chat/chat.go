@@ -12,6 +12,7 @@ import (
 	"9routerx/proxy/internal/providers"
 	"9routerx/proxy/internal/semanticcache"
 	"9routerx/proxy/internal/thinking"
+	"9routerx/proxy/internal/tokensaver"
 	"9routerx/proxy/internal/translator"
 	"9routerx/proxy/internal/updater"
 	"bytes"
@@ -88,6 +89,32 @@ func (h *ChatHandler) HandleChatCompletions(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// Cache-aligned tool ordering (A12, default OFF): the client's tools array
+	// order is insertion-dependent, so two logically identical requests can
+	// carry different byte prefixes and miss a provider's prompt cache. With
+	// the knob on, only that array is stable-sorted by name — messages, content
+	// blocks, system and tool_choice are conversation semantics and are left
+	// untouched. Off (or unset) the body is byte-identical to what arrived.
+	if CacheAlignEnabled() {
+		body, _ = CacheAlignTools(body)
+	}
+
+	// Tool-catalog compression (B3, default OFF): strip long descriptions,
+	// examples and schema prose from the tools array while keeping every tool
+	// present and every constraint (enum/default/required/const/$ref) intact, so
+	// a 50-tool catalog stops costing a large token prefix on every turn. Off
+	// (or unset) the body is byte-identical to what arrived.
+	if tokensaver.ShrinkEnabled() {
+		var payload map[string]any
+		if err := json.Unmarshal(body, &payload); err == nil && payload != nil {
+			if shrunk := tokensaver.ShrinkToolCatalog(payload, true); shrunk != nil {
+				if reb, err := json.Marshal(shrunk); err == nil {
+					body = reb
+				}
+			}
+		}
+	}
+
 	ctx := handlerutil.WithSessionID(r.Context(), handlerutil.ExtractSessionID(r))
 	// N6 PII vault: with the vault armed, personal data in the request is
 	// replaced with deterministic placeholders before the body reaches any
@@ -115,7 +142,7 @@ func (h *ChatHandler) HandleChatCompletions(w http.ResponseWriter, r *http.Reque
 	// must not depend on the model resolving. resolveModel below is what turns
 	// an unknown model into a 400, and a cached answer for a model that has
 	// since been retired is still the answer this client already paid for.
-	if !reqBody.Stream && h.SemanticCache != nil && h.SemanticCache.Enabled() {
+	if !reqBody.Stream && !handlerutil.IsProbeContext(ctx) && h.SemanticCache != nil && h.SemanticCache.Enabled() {
 		var openAIReq translator.OpenAIRequest
 		if err := json.Unmarshal(body, &openAIReq); err == nil {
 			if entry, score, hit := h.SemanticCache.Lookup(ctx, &openAIReq); hit {
@@ -137,6 +164,30 @@ func (h *ChatHandler) HandleChatCompletions(w http.ResponseWriter, r *http.Reque
 			ctx = semanticcache.WithCachedRequest(ctx, &openAIReq)
 		}
 	}
+	// Streaming semantic cache (A13, default OFF). A stream request can be
+	// served from an entry stored by an earlier identical stream: the hit is
+	// replayed one SSE event at a time (never one giant chunk, which some SDK
+	// parsers time out on), with no upstream dispatch and no double-counted
+	// usage — the existing RecordHit/tokensSaved path accounts for it. The key
+	// uses the same BuildCacheKey as the non-streaming lane, namespaced into its
+	// own lane so a stream answer never serves a non-stream request.
+	if reqBody.Stream && !handlerutil.IsProbeContext(ctx) && StreamingSemanticCacheEnabled() &&
+		h.SemanticCache != nil && h.SemanticCache.Enabled() {
+		var openAIReq translator.OpenAIRequest
+		if err := json.Unmarshal(body, &openAIReq); err == nil {
+			if entry, score, hit := h.SemanticCache.Lookup(ctx, &openAIReq); hit {
+				w.Header().Set("Content-Type", entry.ContentType)
+				w.Header().Set("X-Cache", "HIT")
+				w.Header().Set("X-Semantic-Similarity", fmt.Sprintf("%.4f", score))
+				w.WriteHeader(http.StatusOK)
+				flusher, _ := w.(http.Flusher)
+				replaySSE(ctx, w, flusher, entry.ResponseBody)
+				log.Info("chat", "streaming semantic cache hit", "model", reqBody.Model, "similarity", fmt.Sprintf("%.4f", score))
+				return
+			}
+			ctx = semanticcache.WithCachedRequest(ctx, &openAIReq)
+		}
+	}
 	// Exact-prompt cache: a second, cheaper layer for a byte-identical request.
 	// The semantic layer above answers "close enough"; this one answers
 	// "identical", which is what makes its footprint predictable enough to
@@ -146,7 +197,7 @@ func (h *ChatHandler) HandleChatCompletions(w http.ResponseWriter, r *http.Reque
 	// Only non-streaming requests: a streamed answer cannot be replayed as a
 	// whole, and hashing it would mean buffering the response this layer exists
 	// to avoid.
-	if !reqBody.Stream && h.PromptCache != nil && h.SemanticCache != nil && h.SemanticCache.Enabled() {
+	if !reqBody.Stream && !handlerutil.IsProbeContext(ctx) && h.PromptCache != nil && h.SemanticCache != nil && h.SemanticCache.Enabled() {
 		if key, ok := promptcache.HashRequest(reqBody.Model, body); ok {
 			if entry, hit := h.PromptCache.Get(key); hit {
 				w.Header().Set("Content-Type", entry.ContentType)
@@ -703,6 +754,9 @@ func queryFlagEnabled(v string) bool {
 //   - ?connected=1   only providers with an active connection, plus registry
 //     noAuth providers — the set a client can actually call
 //   - ?all=1         always the full static catalog, connections ignored
+//   - ?q=<term>      keep only models whose id contains <term>, case-insensitive
+//     (F11); an absent or empty ?q= returns the whole catalog so existing
+//     clients are unaffected
 //
 // The response always carries `mode` and `connections` so a caller can tell a
 // candidate catalog from a usable model list.
@@ -714,6 +768,7 @@ func (h *ChatHandler) HandleModels(w http.ResponseWriter, r *http.Request) {
 		handlerutil.WriteJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	visible = filterModelsByQuery(visible, r.URL.Query().Get("q"))
 	modelsJSON, err := json.Marshal(visible)
 	if err != nil {
 		handlerutil.WriteJSONError(w, http.StatusInternalServerError, "failed to encode models")

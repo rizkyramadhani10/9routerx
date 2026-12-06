@@ -201,6 +201,27 @@ func applyCacheSettings(s *SettingsData, raw map[string]any) {
 	if v, ok := raw["semanticCacheMaxEntries"].(float64); ok && v > 0 {
 		s.SemanticCacheMaxEntries = int(v)
 	}
+	if v, ok := raw["comboCapabilityGrouping"].(bool); ok {
+		s.ComboCapabilityGrouping = v
+	}
+	if v, ok := raw["quotaWaitEnabled"].(bool); ok {
+		s.QuotaWaitEnabled = v
+	}
+	if v, ok := raw["quotaWaitMaxSeconds"].(float64); ok && v > 0 {
+		s.QuotaWaitMaxSeconds = int(v)
+	}
+	if v, ok := raw["reversibleCompaction"].(bool); ok {
+		s.ReversibleCompaction = v
+	}
+	if v, ok := raw["statuslineEnabled"].(bool); ok {
+		s.StatuslineEnabled = v
+	}
+	if v, ok := raw["weightedCredentialScheduling"].(bool); ok {
+		s.WeightedCredentialScheduling = v
+	}
+	if v, ok := raw["contextWindowFallbackEnabled"].(bool); ok {
+		s.ContextWindowFallbackEnabled = v
+	}
 	if v, ok := raw["autoUpdate"].(bool); ok {
 		s.AutoUpdate = v
 	}

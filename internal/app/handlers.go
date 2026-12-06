@@ -91,8 +91,16 @@ func ProvideRouter(repo *db.Repo, ts *handlers.TokenSaverConfig) (*chi.Mux, *cha
 	// one (middleware.MediaBodyLimitRules). One middleware decides the ceiling
 	// per request — stacking a second MaxBody above this one would leave the
 	// smaller limit still cutting first (#125).
-	r.Use(middleware.MaxBodyByPath(middleware.DefaultMaxBodySize, middleware.MediaBodyLimitRules()))
+	//
+	// The JSON ceiling is operator-configurable via
+	// 9ROUTERX_MAX_REQUEST_BODY_BYTES; unset keeps the 10MB default, so an
+	// unconfigured gateway is unchanged.
+	r.Use(middleware.MaxBodyByPath(middleware.MaxRequestBodyBytesFromEnv(), middleware.MediaBodyLimitRules()))
 	r.Use(chiMiddleware.Recoverer)
+	// Response compression negotiation (A10, default OFF): gzips eligible
+	// non-streaming responses when the client accepts gzip; event streams pass
+	// through uncompressed. Set 9ROUTERX_RESPONSE_COMPRESSION=1 to enable.
+	r.Use(middleware.ResponseCompression)
 	r.Use(middleware.RequestLogger)
 
 	engineChatH := handlers.SetupServerRouter(r, repo, ts)
