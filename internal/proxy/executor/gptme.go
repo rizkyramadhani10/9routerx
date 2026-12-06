@@ -208,6 +208,10 @@ func ForwardGptme(w http.ResponseWriter, req *Request) error {
 			if line == "" {
 				continue
 			}
+			// Skip gpt.me metadata frame ({"credits":N,"bonus":"..."}) that lacks OpenAI choices.
+			if strings.HasPrefix(line, "data:") && strings.Contains(line, `"credits"`) && !strings.Contains(line, `"choices"`) {
+				continue
+			}
 			_, _ = io.WriteString(w, line+"\n\n")
 			if flusher != nil {
 				flusher.Flush()

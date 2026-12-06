@@ -1121,8 +1121,15 @@ func (h *DashboardHandler) HandleGetConnectionModels(w http.ResponseWriter, r *h
 func (h *DashboardHandler) writeConnectionModels(w http.ResponseWriter, r *http.Request, id string) {
 	conn, err := h.Repo.GetProviderConnectionByID(id)
 	if err != nil || conn == nil {
-		handlerutil.WriteJSONError(w, http.StatusNotFound, "connection not found")
-		return
+		// Allow querying live /models directly by canonical provider ID (or alias)
+		// for noAuth providers with a public modelsListURL (e.g. kilo-free, martllm).
+		canon := providers.ResolveAlias(id)
+		if providers.IsNoAuthProvider(canon) && providers.ModelsListURL(canon) != "" {
+			conn = &models.ProviderConnection{ID: id, Provider: canon}
+		} else {
+			handlerutil.WriteJSONError(w, http.StatusNotFound, "connection not found")
+			return
+		}
 	}
 	if conn.Provider == "devin-desktop" {
 		h.writeDevinConnectionModels(w, r, conn)

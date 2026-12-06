@@ -2921,13 +2921,14 @@
   async function handleImportLiveCatalogModels() {
     if (isImportingLiveCatalogModels) return
     const active = providerConnections.find((c) => c.isActive !== 0)
-    if (!active) {
+    const targetId = active?.id || (providerMeta?.noAuth ? providerId : '')
+    if (!targetId) {
       notifications.success('Add an active connection first to fetch models.')
       return
     }
     isImportingLiveCatalogModels = true
     try {
-      const res = await api.getConnectionModels(active.id)
+      const res = await api.getConnectionModels(targetId)
       const models = res.models || []
       if (models.length === 0) {
         notifications.success('No models returned from /models.')
@@ -3062,7 +3063,8 @@
     providerId.startsWith('openai-compatible-') ||
       isCompatibleNode ||
       ['antigravity', 'gemini-cli', 'cline', 'clinepass', 'qoder', 'qoder-cn', 'zed'].includes(providerId) ||
-      ModelsListURLs.has(providerId)
+      ModelsListURLs.has(providerId) ||
+      Boolean(providerMeta?.hasModelsEndpoint)
   )
 
   async function handleCheckLatestModels() {
@@ -3070,7 +3072,8 @@
     // Captured up front: a provider switch mid-fetch invalidates the response.
     const pid = providerId
     const active = providerConnections.find((c) => c.isActive !== 0)
-    if (!active) {
+    const targetId = active?.id || (providerMeta?.noAuth ? providerId : '')
+    if (!targetId) {
       notifications.success('Add an active connection first to fetch models.')
       return
     }
@@ -3078,7 +3081,7 @@
     latestError = null
     latestModels = []
     try {
-      const res = await api.getConnectionModels(active.id)
+      const res = await api.getConnectionModels(targetId)
       if (pid !== providerId) return
       const known = new Set<string>([
         ...builtInModels.map((m) => m.id),
@@ -4826,7 +4829,7 @@
       >
         <span class="material-symbols-outlined text-sm">add</span>{t('Add Model')}</button>
 
-      {#if (providerId === 'cline' || providerId === 'clinepass' || providerId === 'qoder' || providerId === 'qoder-cn' || providerId === 'commandcode' || providerId === 'command-code' || providerId === 'commandcode-goat' || providerId === 'vercel-ai-gateway' || providerId === 'chutes' || providerId === 'nvidia' || providerId === 'ollama' || providerId === 'openrouter' || providerId === 'devin-desktop' || providerId === 'ghe-copilot' || providerId === 'dothoosh' || providerId === 'ccode' || providerId === 'sensenova-intl' || providerId === 'kilo-free' || providerId === 'nous' || providerId === 'aimlapi' || providerId === 'tokenharbor' || providerId === 'sumopod' || providerId === 'martllm' || providerId === 'blockrun' || providerId === 'electronhub' || providerId === 'requesty' || providerId === 'llmgateway' || providerId === 'fastrouter' || providerId === 'eurouter' || providerId === 'void-ai' || providerId === 'nararoute' || providerId === 'lightning' || providerId === 'unorouter' || providerId === 'hcnsec' || providerId === 'dahl' || providerId === 'atria' || providerId === 'agnes' || providerId === 'bai' || providerId === 'muse') && providerConnections.some((c) => c.isActive !== 0)}
+      {#if (canListLiveModels || providerId === 'commandcode' || providerId === 'vercel-ai-gateway' || providerId === 'chutes' || providerId === 'nvidia' || providerId === 'ollama' || providerId === 'openrouter' || providerId === 'devin-desktop' || providerId === 'ghe-copilot') && (providerConnections.some((c) => c.isActive !== 0) || providerMeta?.noAuth)}
         <button
           type="button"
           onclick={handleImportLiveCatalogModels}
@@ -4867,7 +4870,7 @@
           <span class="material-symbols-outlined text-sm">heart_broken</span>{t('Disable dead models')}</button>
       {/if}
 
-      {#if canListLiveModels && providerConnections.some((c) => c.isActive !== 0)}
+      {#if canListLiveModels && (providerConnections.some((c) => c.isActive !== 0) || providerMeta?.noAuth)}
         <button
           type="button"
           onclick={handleCheckLatestModels}

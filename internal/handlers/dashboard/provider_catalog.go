@@ -45,6 +45,9 @@ func (h *DashboardHandler) HandleGetProviderCatalog(w http.ResponseWriter, r *ht
 			if metas[i].ID == "claude-web" {
 				metas[i].OptInDisabled = !claudeWebLive
 			}
+			if providers.ModelsListURL(metas[i].ID) != "" || metas[i].ModelsFetcher != nil {
+				metas[i].HasModelsEndpoint = true
+			}
 		}
 		sections = append(sections, section{
 			Key:       string(cat),

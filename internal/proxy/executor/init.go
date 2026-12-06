@@ -368,7 +368,8 @@ func RegisterAll() {
 	Register("ccode", func() Executor { return ForwardOpenAI })
 	Register("sensenova-intl", func() Executor { return ForwardOpenAI })
 	Register("kilo-free", func() Executor { return ForwardOpenAI })
-	Register("gemini-free", func() Executor { return ForwardOpenAI })
+	Register("gemini-free", func() Executor { return ForwardGeminiFree })
+	Register("gfree", func() Executor { return ForwardGeminiFree })
 	Register("gptme", func() Executor { return ForwardGptme })
 	Register("jetbrains", func() Executor { return ForwardJetBrains })
 }

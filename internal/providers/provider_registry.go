@@ -41,7 +41,8 @@ type ProviderMeta struct {
 	// OptInDisabled is set per response by the catalog handler, never at
 	// registration: the opt-in lanes stay listed with the flag on while their
 	// gate is off, so the operator can see the lane exists.
-	OptInDisabled bool `json:"optInDisabled,omitempty"`
+	OptInDisabled     bool `json:"optInDisabled,omitempty"`
+	HasModelsEndpoint bool `json:"hasModelsEndpoint,omitempty"`
 }
 
 // Fetcher is the upstream registry modelsFetcher: a public catalog the

@@ -126,3 +126,43 @@ func TestCustomFeaturesHarvestStartStopNoDeadlock(t *testing.T) {
 		t.Fatalf("status = %d, want 200", stRec.Code)
 	}
 }
+
+func TestProviderCatalogHasModelsEndpoint(t *testing.T) {
+	h := NewDashboardHandler(nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/providers/catalog", nil)
+	rec := httptest.NewRecorder()
+	h.HandleGetProviderCatalog(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("catalog status = %d, want 200", rec.Code)
+	}
+	var body struct {
+		Sections []struct {
+			Providers []struct {
+				ID                string `json:"id"`
+				HasModelsEndpoint bool   `json:"hasModelsEndpoint"`
+			} `json:"providers"`
+		} `json:"sections"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unmarshal catalog: %v", err)
+	}
+	want := map[string]bool{
+		"kilo-free":      true,
+		"dothoosh":       true,
+		"ccode":          true,
+		"sensenova-intl": true,
+	}
+	seen := map[string]bool{}
+	for _, s := range body.Sections {
+		for _, p := range s.Providers {
+			if want[p.ID] {
+				seen[p.ID] = p.HasModelsEndpoint
+			}
+		}
+	}
+	for id := range want {
+		if !seen[id] {
+			t.Errorf("provider %q expected hasModelsEndpoint=true in catalog", id)
+		}
+	}
+}

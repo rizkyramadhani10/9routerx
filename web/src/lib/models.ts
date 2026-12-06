@@ -15,6 +15,7 @@ export interface ProviderModel {
 }
 
 export const PROVIDER_ID_TO_ALIAS: Record<string, string> = {
+  "freepi-search": "fpsearch",
   "ghe-copilot": "ghe-copilot",
   "devin-desktop": "devin-desktop",
   "volcengine-agent-plan": "veap",

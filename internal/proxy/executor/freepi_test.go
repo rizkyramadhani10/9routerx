@@ -1,6 +1,7 @@
 package executor
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -35,17 +36,18 @@ func TestFreePi_HandshakeAndHeaders(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	// Verify token mutex
-	t1 := getFreePiTokenLock("test-token-1")
-	t2 := getFreePiTokenLock("test-token-1")
-	if t1 != t2 {
-		t.Errorf("expected same lock for same token")
+	// Verify per-token queue lock acquires and releases cleanly.
+	u1, err := freepiQueues.Acquire(context.Background(), "test-token-1")
+	if err != nil {
+		t.Fatalf("acquire token-1: %v", err)
 	}
+	u1()
 
-	t3 := getFreePiTokenLock("test-token-2")
-	if t1 == t3 {
-		t.Errorf("expected different lock for different token")
+	u2, err := freepiQueues.Acquire(context.Background(), "test-token-2")
+	if err != nil {
+		t.Fatalf("acquire token-2: %v", err)
 	}
+	u2()
 
 	_ = adFired
 	_ = impFired
